@@ -29,7 +29,7 @@ import Transformable from '../core/Transformable';
 import { ElementCommonState } from '../Element';
 import { GroupLike } from './Group';
 import { DEFAULT_FONT, DEFAULT_FONT_SIZE } from '../core/platform';
-import { zrStyleHas } from './helper/style';
+import { zrStyleHasUnsafe } from './helper/style';
 
 type TextContentBlock = ReturnType<typeof parseRichText>
 type TextLine = TextContentBlock['lines'][0]
@@ -588,12 +588,12 @@ class ZRText extends Displayable<TextProps> implements GroupLike {
         let usingDefaultStroke = false;
         let useDefaultFill = false;
         const textFill = getFill(
-            zrStyleHas(style, FILL)
+            zrStyleHasUnsafe(style, FILL)
                 ? style.fill
                 : (useDefaultFill = true, defaultStyle.fill)
         );
         const textStroke = getStroke(
-            zrStyleHas(style, STROKE)
+            zrStyleHasUnsafe(style, STROKE)
                 ? style.stroke
                 : (!bgColorDrawn
                     // If we use "auto lineWidth" widely, it probably bring about some bad case.
@@ -834,13 +834,13 @@ class ZRText extends Displayable<TextProps> implements GroupLike {
         let defaultLineWidth = 0;
         let usingDefaultStroke = false;
         const textFill = getFill(
-            zrStyleHas(tokenStyle, FILL) ? tokenStyle.fill
-                : zrStyleHas(style, FILL) ? style.fill
+            zrStyleHasUnsafe(tokenStyle, FILL) ? tokenStyle.fill
+                : zrStyleHasUnsafe(style, FILL) ? style.fill
                 : (useDefaultFill = true, defaultStyle.fill)
         );
         const textStroke = getStroke(
-            zrStyleHas(tokenStyle, STROKE) ? tokenStyle.stroke
-                : zrStyleHas(style, STROKE) ? style.stroke
+            zrStyleHasUnsafe(tokenStyle, STROKE) ? tokenStyle.stroke
+                : zrStyleHasUnsafe(style, STROKE) ? style.stroke
                 : (
                     !bgColorDrawn
                     && !parentBgColorDrawn

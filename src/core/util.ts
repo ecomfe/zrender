@@ -47,7 +47,6 @@ const nativeMap = arrayProto.map;
 // In case some env may redefine the global variable `Function`.
 const ctorFunction = function () {}.constructor;
 const protoFunction = ctorFunction ? ctorFunction.prototype : null;
-const protoKey = '__proto__';
 
 
 let idStart = 0x0907;
@@ -69,6 +68,25 @@ export function logError(...args: any[]) {
         console.error.apply(console, args);
     }
 }
+
+/**
+ * This method is reqiured to prevent a user-provided key '__proto__' from polluting prototype.
+ * Consider this case:
+ *  ```js
+ *  var a = {xx: 123};
+ *  Object.defineProperty(a, '__proto__', {value: {yy: 'illegal'}, enumerable: true});
+ *  var keys = Object.keys(a); // Get ['xx', '__proto__']
+ *  a.hasOwnProperty('__proto__'); // true
+ *  var b = {};
+ *  Object.assign(b, a); // `__proto__: {yy: 'illegal'}` will not be assigned.
+ *  Object.keys(a); // Get ['xx']
+ *  for (const key of keys) { b[key].z = 123; } // Polluted.
+ *  ```
+ */
+export function notProtoKey(key: string): boolean {
+    return key !== '__proto__';
+}
+
 /**
  * Those data types can be cloned:
  *     Plain object, Array, TypedArray, number, string, null, undefined.
@@ -115,8 +133,7 @@ export function clone<T extends any>(source: T): T {
     else if (!BUILTIN_OBJECT[typeStr] && !isPrimitive(source) && !isDom(source)) {
         result = {} as any;
         for (let key in source) {
-            // Check if key is __proto__ to avoid prototype pollution
-            if (hasOwn(source as object, key) && key !== protoKey) {
+            if (hasOwn(source as object, key) && notProtoKey(key)) {
                 result[key] = clone(source[key]);
             }
         }
@@ -141,8 +158,7 @@ export function merge(target: any, source: any, overwrite?: boolean): any {
     }
 
     for (let key in source) {
-        // Check if key is __proto__ to avoid prototype pollution
-        if (hasOwn(source, key) && key !== protoKey) {
+        if (hasOwn(source, key) && notProtoKey(key)) {
             const targetProp = target[key];
             const sourceProp = source[key];
 
@@ -194,8 +210,7 @@ export function extend<
     }
     else {
         for (let key in source) {
-            // Check if key is __proto__ to avoid prototype pollution
-            if (hasOwn(source, key) && key !== protoKey) {
+            if (hasOwn(source, key) && notProtoKey(key)) {
                 (target as S & T)[key] = (source as T & S)[key];
             }
         }
@@ -707,7 +722,9 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
         return hasOwn(this.data, mapPolyfillMakeSafeKey(key));
     }
     get(key: KEY): T | undefined {
-        return this.data[mapPolyfillMakeSafeKey(key)];
+        const safeKey = mapPolyfillMakeSafeKey(key);
+        const data = this.data;
+        return hasOwn(data, safeKey) ? data[safeKey] : undefined;
     }
     set(key: KEY, value: T): this {
         this.data[mapPolyfillMakeSafeKey(key)] = value;
@@ -716,7 +733,7 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
     keys(): KEY[] {
         const keyList = keys(this.data);
         for (let i = 0; i < keyList.length; i++) {
-            keyList[i] = keyList[i].slice(1);
+            keyList[i] = mapPolyfillGetOriginalKey(keyList[i]);
         }
         return keyList as KEY[];
     }
@@ -727,7 +744,7 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
         const data = this.data;
         for (const key in data) {
             if (hasOwn(data, key)) {
-                callback(data[key], key.slice(1) as KEY);
+                callback(data[key], mapPolyfillGetOriginalKey(key.slice(1)));
             }
         }
     }
@@ -736,6 +753,10 @@ function mapPolyfillMakeSafeKey<KEY extends string | number>(key: KEY): string {
     // Escape from built-in properties, e.g., `__proto__`, `toString`. And distinguish type.
     const type = isNumber(key) ? 1 : 2;
     return type + '' + key;
+}
+function mapPolyfillGetOriginalKey<KEY extends string | number>(safeKey: string): KEY {
+    const key = safeKey.slice(1);
+    return (+safeKey[0] === 1 ? +key : key) as KEY;
 }
 
 // We want to use native Map if it is available, but we do not want to polyfill the global scope
@@ -858,6 +879,11 @@ export function disableUserSelect(dom: HTMLElement) {
 export function hasOwn(obj: object, prop: string): boolean {
     // NOTE: `Object.create(null)` has no `hasOwnProperty` method.
     return objHasOwnProperty.call(obj, prop);
+}
+
+export function isPrototypeOf(proto: object, obj: object): boolean {
+    // NOTE: `Object.create(null)` has no `isPrototypeOf` method.
+    return objectProto.isPrototypeOf.call(proto, obj);
 }
 
 export function noop() {}

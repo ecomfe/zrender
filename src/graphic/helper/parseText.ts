@@ -5,6 +5,7 @@ import {
     retrieve3,
     reduce,
     hasOwn,
+    notProtoKey,
 } from '../../core/util';
 import { TextAlign, TextVerticalAlign, ImageLike, Dictionary, NullUndefined } from '../../core/types';
 import type { DefaultTextStyle, TextStyleProps } from '../Text';
@@ -955,5 +956,5 @@ export function retrieveRichStyleOption(
     // - Pollution must be prevented: User-provided `styleName` may be '__proto__',
     //   'toString', etc., while `rich` does not has that own properies.
     // - It is hitorically established that '' is not valid.
-    return (styleName && hasOwn(rich, styleName)) && rich[styleName] || {};
+    return (styleName && notProtoKey(styleName) && hasOwn(rich, styleName)) && rich[styleName] || {};
 }

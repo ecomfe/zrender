@@ -1,5 +1,5 @@
 import env from '../../core/env';
-import { createObject, hasOwn } from '../../core/util';
+import { createObject, hasOwn, isPrototypeOf } from '../../core/util';
 
 /**
  * @tutorial [ZR_STYLE_OBJECT]:
@@ -24,36 +24,20 @@ import { createObject, hasOwn } from '../../core/util';
  *  ```
  */
 
-const STYLE_MAGIC_KEY = '__zrstl' + Math.round((Math.random() * 10));
+const STYLE_ROOT_PROTO = createObject<object>(null);
 
 export function createStyleProto(props: object): object {
-    const styleProto = createObject(null, props);
-    setStyleMagicKey(styleProto);
-    return styleProto;
+    return createObject(STYLE_ROOT_PROTO, props);
 }
 
-let setStyleMagicKey = function (styleProto: object): void {
-    // `enumerable` is `false` by default, which prevents `STYLE_MAGIC_KEY`
-    // from being visited via `for in`.
-    Object.defineProperty(styleProto, STYLE_MAGIC_KEY, {value: 1});
+export function isStyleObject(style: object): boolean {
+    return isPrototypeOf(STYLE_ROOT_PROTO, style);
 };
-export let isStyleObject = function (style: object): boolean {
-    return !!(style as any)[STYLE_MAGIC_KEY];
-};
-
-// TODO: conditionally import this code.
-if (!env.defPropSupported) {
-    setStyleMagicKey = function (styleProto: object): void {
-        (styleProto as any)[STYLE_MAGIC_KEY] = 1;
-    };
-    isStyleObject = function (style: object): boolean {
-        return !!(style as any)[STYLE_MAGIC_KEY] && !hasOwn(style, STYLE_MAGIC_KEY);
-    };
-}
 
 /**
+ * CAVEAT: `prop` must be from trusted source. This method does not check `prop !== '__proto__'`.
  * @see ZR_STYLE_OBJECT
  */
-export function zrStyleHas(style: object, prop: string): boolean {
+export function zrStyleHasUnsafe(style: object, prop: string): boolean {
     return prop in style;
 }
