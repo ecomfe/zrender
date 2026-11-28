@@ -1,5 +1,4 @@
-import env from '../../core/env';
-import { createObject, hasOwn, isPrototypeOf } from '../../core/util';
+import { createObject, isPrototypeOf } from '../../core/util';
 
 /**
  * @tutorial [ZR_STYLE_OBJECT]:
