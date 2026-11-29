@@ -38,7 +38,7 @@ export default class IncrementalDisplayable extends Displayble {
     useStyle() {
         // Use an empty style
         // PENDING
-        this.style = createObject(null);
+        this.style = createObject();
     }
 
     protected _useHoverStyle() {

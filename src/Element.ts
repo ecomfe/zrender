@@ -24,7 +24,8 @@ import {
     isGradientObject,
     filter,
     reduce,
-    hasOwn
+    hasOwn,
+    notProtoKey,
 } from './core/util';
 import Polyline from './graphic/shape/Polyline';
 import Group from './graphic/Group';
@@ -819,7 +820,7 @@ class Element<Props extends ElementProps = ElementProps> {
             this.extra = this.extra || {};
             extend(this.extra, value);
         }
-        else {
+        else if (notProtoKey(key)) {
             (this as any)[key] = value;
         }
     }

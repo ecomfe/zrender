@@ -1,3 +1,7 @@
+/**
+ * This is a bottommost module. Do not introduce value reference to other modules.
+ */
+
 export const DEFAULT_FONT_SIZE = 12;
 export const DEFAULT_FONT_FAMILY = 'sans-serif';
 export const DEFAULT_FONT = `${DEFAULT_FONT_SIZE}px ${DEFAULT_FONT_FAMILY}`;

@@ -5,7 +5,7 @@ import Path from '../graphic/Path';
 import SVGPathRebuilder from './SVGPathRebuilder';
 import PathProxy from '../core/PathProxy';
 import { getPathPrecision, getSRTTransformString } from './helper';
-import { each, extend, filter, isNumber, isString, keys } from '../core/util';
+import { createObject, each, extend, filter, isNumber, isString, keys, notProtoKey } from '../core/util';
 import Animator from '../animation/Animator';
 import CompoundPath from '../graphic/CompoundPath';
 import { AnimationEasing } from '../animation/easing';
@@ -133,7 +133,7 @@ function createCompoundPathCSSAnimation(
  * @see ZR_SVG_INJECTION_RISK .
  */
 function getEasingFunc(easing: AnimationEasing) {
-    return isString(easing)
+    return (isString(easing) && notProtoKey(easing))
         ? EASING_MAP[easing]
             ? `cubic-bezier(${EASING_MAP[easing]})`
             : createCubicEasingFunc(easing) ? easing : ''
@@ -164,7 +164,7 @@ export function createCSSAnimation(
         return;
     }
     // Group animators by it's configuration
-    const groupAnimators: Record<string, [string, Animator<any>[]]> = {};
+    const groupAnimators: Record<string, [string, Animator<any>[]]> = createObject();
     for (let i = 0; i < len; i++) {
         const animator = animators[i];
         const cfgArr: (string | number)[] = [animator.getMaxTime() / 1000 + 's'];

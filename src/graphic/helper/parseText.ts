@@ -6,6 +6,7 @@ import {
     reduce,
     hasOwn,
     notProtoKey,
+    createObject,
 } from '../../core/util';
 import { TextAlign, TextVerticalAlign, ImageLike, Dictionary, NullUndefined } from '../../core/types';
 import type { DefaultTextStyle, TextStyleProps } from '../Text';
@@ -684,7 +685,7 @@ function isAlphabeticLetter(ch: string) {
 const breakCharMap = reduce(',&?/;] '.split(''), function (obj, ch) {
     obj[ch] = true;
     return obj;
-}, {} as Dictionary<boolean>);
+}, createObject() as Dictionary<boolean>);
 /**
  * If break by word. For latin languages.
  */
