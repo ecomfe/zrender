@@ -759,7 +759,7 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
         const data = this.data;
         for (const key in data) {
             if (hasOwn(data, key)) {
-                callback(data[key], mapPolyfillGetOriginalKey(key.slice(1)));
+                callback(data[key], mapPolyfillGetOriginalKey(key));
             }
         }
     }
