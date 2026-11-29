@@ -13,6 +13,7 @@ interface Platform {
     ): HTMLImageElement
     // Testing friendly to control frames
     getTime(): number
+    legacyStrRpl: boolean
 }
 
 // Text width map used for environment there is no canvas
@@ -105,7 +106,9 @@ export const platformApi: Platform = {
     getTime(): number {
         // Indicatively, Date.now can be executed in 13,025,305 ops/second in a certain env.
         return Date.now ? Date.now() : +(new Date());
-    }
+    },
+
+    legacyStrRpl: false,
 };
 
 export function setPlatformAPI(newPlatformApis: Partial<Platform>) {
