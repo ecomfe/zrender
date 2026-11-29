@@ -118,7 +118,7 @@ export const platformApi: Platform = {
 export function setPlatformAPI(newPlatformApis: Partial<Platform>) {
     for (let key in platformApi) {
         // Don't assign unknown methods.
-        if (platformApi.hasOwnProperty(key) && (newPlatformApis as any)[key]) {
+        if (platformApi.hasOwnProperty(key) && (newPlatformApis as any)[key] != null) {
             (platformApi as any)[key] = (newPlatformApis as any)[key];
         }
     }
