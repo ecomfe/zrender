@@ -18,7 +18,7 @@ const BUILTIN_OBJECT: Record<string, boolean> = reduce([
 ], (obj, val) => {
     obj['[object ' + val + ']'] = true;
     return obj;
-}, {} as Record<string, boolean>);
+}, createObject() as Record<string, boolean>);
 
 const TYPED_ARRAY: Record<string, boolean> = reduce([
     'Int8',
@@ -33,7 +33,7 @@ const TYPED_ARRAY: Record<string, boolean> = reduce([
 ], (obj, val) => {
     obj['[object ' + val + 'Array]'] = true;
     return obj;
-}, {} as Record<string, boolean>);
+}, createObject() as Record<string, boolean>);
 
 const objectProto = Object.prototype;
 const objToString = objectProto.toString;
@@ -252,10 +252,10 @@ export function defaults<
     T extends Dictionary<any>,
     S extends Dictionary<any>
 >(target: T, source: S, overlay?: boolean): T & S {
-    const keysArr = keys(source);
+    const keysArr = keysUnsafe(source);
     for (let i = 0, len = keysArr.length; i < len; i++) {
         let key = keysArr[i];
-        if ((overlay ? source[key] != null : (target as T & S)[key] == null)) {
+        if (notProtoKey(key) && (overlay ? source[key] != null : (target as T & S)[key] == null)) {
             (target as S & T)[key] = (source as T & S)[key];
         }
     }
@@ -474,11 +474,11 @@ export function find<T, Context>(
 }
 
 /**
- * Get all object keys
+ * [CAVEAT]: In most cases, function `keys` is preferable rather than `keysUnsafe`.
  *
- * Will return an empty array if obj is null/undefined
+ * Get all object own keys. It always returns an array.
  */
-export function keys<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
+export function keysUnsafe<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
     if (!obj) {
         return [];
     }
@@ -492,6 +492,21 @@ export function keys<T extends object>(obj: T): (KeyOfDistributive<T> & string)[
     for (let key in obj) {
         if (hasOwn(obj, key)) {
             keyList.push(key as any);
+        }
+    }
+    return keyList;
+}
+
+/**
+ * Get all object own keys, except for '__proto__', which can be deliberately set as own
+ * property and introduce risks (see comments on `notProtoKey`).
+ */
+export function keys<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
+    const keyList = keysUnsafe(obj);
+    for (let idx = 0; idx < keyList.length; idx++) {
+        if (!notProtoKey(keyList[idx])) {
+            keyList.splice(idx, 1); // Unlikely to happen.
+            break;
         }
     }
     return keyList;
@@ -713,7 +728,7 @@ interface MapInterface<T, KEY extends string | number = string | number> {
 }
 
 class MapPolyfill<T, KEY extends string | number = string | number> implements MapInterface<T, KEY> {
-    private data: Record<string, T> = {};
+    private data: Record<string, T> = createObject();
 
     delete(key: KEY): void {
         delete this.data[mapPolyfillMakeSafeKey(key)];
@@ -731,7 +746,7 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
         return this;
     }
     keys(): KEY[] {
-        const keyList = keys(this.data);
+        const keyList = keysUnsafe(this.data);
         for (let i = 0; i < keyList.length; i++) {
             keyList[i] = mapPolyfillGetOriginalKey(keyList[i]);
         }
@@ -844,13 +859,12 @@ export function concatArray<T, R>(a: ArrayLike<T>, b: ArrayLike<R>): ArrayLike<T
     return newArray;
 }
 
-/**
- * NOTE: `proto` can only be Object or `null`; other values cause TypeError.
- */
-export function createObject<T>(proto?: object | null, properties?: T): T {
+export function createObject<T>(proto?: object | NullUndefined, properties?: T): T {
     // Performance of Object.create
     // https://jsperf.com/style-strategy-proto-or-others
     let obj: T;
+    // NOTE: `proto` can only be Object or `null`; other values causes `Object.create` to throw TypeError.
+    proto = proto || null;
     if (Object.create) {
         obj = Object.create(proto);
     }
