@@ -886,6 +886,32 @@ export function isPrototypeOf(proto: object, obj: object): boolean {
     return objectProto.isPrototypeOf.call(proto, obj);
 }
 
+/**
+ * Performs string replacement with a literal replacement string.
+ * `str.replace(pattern, replacement);` accepts `$` as a special character, which breaks
+ * the normal display of '$' unexpectedly, and may introduce security risks in certain
+ * cases. For example, if `src` is from trusted source and includes HTML tags, and
+ * `replacement` is from untrusted source and is escaped via `encodeHTML` before `replace`,
+ * and the returned string is assigned to `innerHTML`.
+ */
+export function stringReplace(
+    src: string,
+    // A customized `Symbol.replace` is not allowed here, which is rarely used and may
+    // break the use of `_stringReplacementReturn` if reentrying `stringReplace`.
+    // However, no runtime validation is performed for that.
+    pattern: string | RegExp,
+    // Do not support function here - no such case currenty, and it's generally not safe
+    // if both string and function are allowed and from a untrusted source.
+    replacement: string
+): string {
+    _stringReplacementReturn = replacement;
+    return src.replace(pattern, _stringReplacementFn);
+}
+let _stringReplacementReturn: string; // A quick optimization.
+function _stringReplacementFn(): string {
+    return _stringReplacementReturn;
+}
+
 export function noop() {}
 
 export const RADIAN_TO_DEGREE = 180 / Math.PI;
