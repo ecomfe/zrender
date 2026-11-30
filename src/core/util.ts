@@ -47,6 +47,7 @@ const nativeMap = arrayProto.map;
 // In case some env may redefine the global variable `Function`.
 const ctorFunction = function () {}.constructor;
 const protoFunction = ctorFunction ? ctorFunction.prototype : null;
+const PROTO_KEY = '__proto__';
 
 
 let idStart = 0x0907;
@@ -70,21 +71,34 @@ export function logError(...args: any[]) {
 }
 
 /**
- * This method is reqiured to prevent a user-provided key '__proto__' from polluting prototype.
- * Consider this case:
- *  ```js
- *  var a = {xx: 123};
- *  Object.defineProperty(a, '__proto__', {value: {yy: 'illegal'}, enumerable: true});
- *  var keys = Object.keys(a); // Get ['xx', '__proto__']
- *  a.hasOwnProperty('__proto__'); // true
- *  var b = {};
- *  Object.assign(b, a); // `__proto__: {yy: 'illegal'}` will not be assigned.
- *  Object.keys(a); // Get ['xx']
- *  for (const key of keys) { b[key].z = 123; } // Polluted.
- *  ```
+ * @tutorial [DISALLOW_PROTO_KEY]
+ *  Utils, such as `clone`, `merge`, `extend`, `defaults`, `keys`, etc., uniformly reject
+ *  '__proto__' key.
+ *  REASON1: Potential prototype pollution via a user-provided key.
+ *      ```js
+ *      // Consider this case (may be typical in practice):
+ *      var source = {xx: 123, ['__proto__']: 999};
+ *      var keys = Object.keys(source); // Get ['xx', '__proto__']
+ *      var target = {};
+ *      Object.assign(target, source); // `__proto__: 999` will not be assigned.
+ *      Object.keys(target); // Get ['xx']
+ *      for (const key of keys) { target[key].pollute = 123; } // Polluted.
+ *      ```
+ *  REASON2: Functional broken.
+ *      ```js
+ *      var source = Object.create(null);
+ *      source.__proto__ = {z: 999}; // Then `__proto__` is an own property.
+ *      var target = {};
+ *      Object.assign(target, source); // `target.__proto__` is modified.
+ *      console.log(target.z); // Get 999; Unexpected, since there is no key 'z' assigned yet.
+ *      ```
+ *  NOTICE:
+ *      If intending to use JS plain object to implement a hashmap that supports arbitrary keys,
+ *      do not use these methods directly, since they filter out '__proto__'. Use `keyUnsafe`,
+ *      `extendUnsafe` instead.
  */
 export function notProtoKey(key: string): boolean {
-    return key !== '__proto__';
+    return key !== PROTO_KEY;
 }
 
 /**
@@ -199,23 +213,39 @@ export function mergeAll(targetAndSources: any[], overwrite?: boolean): any {
     return result;
 }
 
-export function extend<
+export function extendUnsafe<
     T extends Dictionary<any>,
     S extends Dictionary<any>
->(target: T, source: S): T & S {
-    // @ts-ignore
-    if (Object.assign) {
-        // @ts-ignore
+>(target: T, source: S, opt?: typeof EXTEND_OPT_IGNORE_PROTO): T & S {
+    if (Object.assign
+        && (opt !== EXTEND_OPT_IGNORE_PROTO || !hasOwn(source, PROTO_KEY))
+    ) {
         Object.assign(target, source);
     }
-    else {
+    else if (target == null) {
+        throw new TypeError();
+    }
+    else if (source != null) { // Unlikely to enter this code.
         for (let key in source) {
-            if (hasOwn(source, key) && notProtoKey(key)) {
+            if (hasOwn(source, key)
+                && (opt !== EXTEND_OPT_IGNORE_PROTO || notProtoKey(key))
+            ) {
                 (target as S & T)[key] = (source as T & S)[key];
             }
         }
     }
     return target as T & S;
+}
+const EXTEND_OPT_IGNORE_PROTO = 1;
+
+/**
+ * CAVEAT: Symbol properties is not supported.
+ */
+export function extend<
+    T extends Dictionary<any>,
+    S extends Dictionary<any>
+>(target: T, source: S): T & S {
+    return extendUnsafe(target, source, EXTEND_OPT_IGNORE_PROTO);
 }
 
 export function assignProps<
@@ -476,40 +506,45 @@ export function find<T, Context>(
 /**
  * [CAVEAT]: In most cases, function `keys` is preferable rather than `keysUnsafe`.
  *
- * Get all object own keys. It always returns an array.
+ * Get all object own enumerable keys. It always returns an array.
  */
-export function keysUnsafe<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
+export function keysUnsafe<T extends object>(
+    obj: T,
+    opt?: typeof KEYS_OPT_IGNORE_PROTO
+): (KeyOfDistributive<T> & string)[] {
     if (!obj) {
         return [];
     }
+
+    let keyList: TKeys[];
     // Return type should be `keyof T` but exclude `number`, becuase
     // `Object.keys` only return string rather than `number | string`.
     type TKeys = KeyOfDistributive<T> & string;
     if (Object.keys) {
-        return Object.keys(obj) as TKeys[];
+        keyList = Object.keys(obj) as TKeys[];
     }
-    let keyList: TKeys[] = [];
-    for (let key in obj) {
-        if (hasOwn(obj, key)) {
-            keyList.push(key as any);
+    else {
+        keyList = [];
+        for (let key in obj) {
+            if (hasOwn(obj, key)) {
+                keyList.push(key as any);
+            }
         }
+    }
+    if (opt === KEYS_OPT_IGNORE_PROTO && hasOwn(obj, PROTO_KEY)) {
+        keyList = filter(keyList, notProtoKey) as TKeys[]; // Unlikely to happen.
     }
     return keyList;
 }
+const KEYS_OPT_IGNORE_PROTO = 1;
 
 /**
- * Get all object own keys, except for '__proto__', which can be deliberately set as own
- * property and introduce risks (see comments on `notProtoKey`).
+ * CAVEAT: Symbol properties is not supported.
+ *
+ * Get all object own keys, except for '__proto__' (@see DISALLOW_PROTO_KEY ).
  */
 export function keys<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
-    const keyList = keysUnsafe(obj);
-    for (let idx = 0; idx < keyList.length; idx++) {
-        if (!notProtoKey(keyList[idx])) {
-            keyList.splice(idx, 1); // Unlikely to happen.
-            break;
-        }
-    }
-    return keyList;
+    return keysUnsafe(obj, KEYS_OPT_IGNORE_PROTO);
 }
 
 // Remove this type in returned function. Or it will conflicts wicth callback with given context. Like Eventful.
