@@ -217,15 +217,16 @@ export function extendUnsafe<
     T extends Dictionary<any>,
     S extends Dictionary<any>
 >(target: T, source: S, opt?: typeof EXTEND_OPT_IGNORE_PROTO): T & S {
+    if (target == null || source == null) {
+        return target as T & S;
+    }
     if (Object.assign
         && (opt !== EXTEND_OPT_IGNORE_PROTO || !hasOwn(source, PROTO_KEY))
     ) {
         Object.assign(target, source);
     }
-    else if (target == null) {
-        throw new TypeError();
-    }
-    else if (source != null) { // Unlikely to enter this code.
+    else { // Unlikely to enter this code.
+        target = Object(target);
         for (let key in source) {
             if (hasOwn(source, key)
                 && (opt !== EXTEND_OPT_IGNORE_PROTO || notProtoKey(key))
@@ -239,7 +240,9 @@ export function extendUnsafe<
 const EXTEND_OPT_IGNORE_PROTO = 1;
 
 /**
- * CAVEAT: Symbol properties is not supported.
+ * NOTICE:
+ *  - Symbol properties is not supported.
+ *  - Contrary to `Object.assign`, it does not throw if `target` is null/undefined.
  */
 export function extend<
     T extends Dictionary<any>,
