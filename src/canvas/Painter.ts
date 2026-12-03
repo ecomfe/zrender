@@ -580,9 +580,12 @@ export default class CanvasPainter implements PainterBase {
             }
             else {
                 const dpr = this.dpr;
+                const drawIdx = layerCursor.drawIdx;
                 // Set repaintRect as clipPath
                 for (let r = 0; r < repaintRects.length; ++r) {
                     const rect = repaintRects[r];
+                    // Each region is cleared separately and needs the full cursor range.
+                    layerCursor.drawIdx = drawIdx;
 
                     ctx.save();
                     ctx.beginPath();
@@ -627,6 +630,7 @@ export default class CanvasPainter implements PainterBase {
         };
         const ctx = layer.ctx;
         const useTimer = isIncrementalLayer(layer);
+        const trackPaintRect = this._opts.useDirtyRect && !useTimer;
         const startTime = useTimer && platformApi.getTime();
 
         // NOTICE: This loop is performance-sensitive, especially for large data.
@@ -653,15 +657,12 @@ export default class CanvasPainter implements PainterBase {
                 // to a hover layer.
             }
 
-            if (repaintRect != null) {
-                const paintRect = el.getPaintRect();
-                if (paintRect && paintRect.intersect(repaintRect)) {
-                    brush(ctx, el, scope);
+            const paintRect = trackPaintRect ? el.getPaintRect() : null;
+            if (repaintRect == null || paintRect && paintRect.intersect(repaintRect)) {
+                brush(ctx, el, scope);
+                if (trackPaintRect) {
                     el.setPrevPaintRect(paintRect);
                 }
-            }
-            else {
-                brush(ctx, el, scope);
             }
 
             if (useTimer) {
@@ -988,6 +989,9 @@ export default class CanvasPainter implements PainterBase {
 
         eachLayer(painter._i, function (layer) { // Reset flags
             layer.__dirty = false;
+            if (paintAll && painter._opts.useDirtyRect) {
+                layer.setUnpainted();
+            }
             eachCursorInLayer(layer, function (cursor) {
                 cursor.used = false;
                 cursor.endIdxNew = 0;
