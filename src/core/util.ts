@@ -954,13 +954,9 @@ export function stringReplace(
     pattern: string | RegExp,
     // Do not support function here - no such case currenty, and it's generally not safe
     // if both string and function are allowed and from a untrusted source.
-    replacement: string,
-    // New features should NOT use it.
-    // This is only for backward compatibility in case some existing upstream code have worked
-    // around the '$' issue by replacing it with '$$'.
-    opt?: typeof STRING_REPLACE_LEGACY
+    replacement: string
 ): string {
-    if (opt === STRING_REPLACE_LEGACY && platformApi.legacyStrRpl) {
+    if (platformApi.legacyStrRpl) {
         return src.replace(pattern, replacement);
     }
     _stringReplacementReturn = replacement;
@@ -970,7 +966,6 @@ let _stringReplacementReturn: string; // A quick optimization.
 function _stringReplacementFn(): string {
     return _stringReplacementReturn;
 }
-export const STRING_REPLACE_LEGACY = 1;
 
 export function noop() {}
 
