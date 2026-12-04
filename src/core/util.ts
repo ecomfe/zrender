@@ -1,4 +1,4 @@
-/* global: defineProperty */
+/* global Map */
 import { Dictionary, ArrayLike, KeyOfDistributive, NullUndefined } from './types';
 import { GradientObject } from '../graphic/Gradient';
 import { ImagePatternObject } from '../graphic/Pattern';
@@ -18,7 +18,7 @@ const BUILTIN_OBJECT: Record<string, boolean> = reduce([
 ], (obj, val) => {
     obj['[object ' + val + ']'] = true;
     return obj;
-}, {} as Record<string, boolean>);
+}, createObject() as Record<string, boolean>);
 
 const TYPED_ARRAY: Record<string, boolean> = reduce([
     'Int8',
@@ -33,9 +33,11 @@ const TYPED_ARRAY: Record<string, boolean> = reduce([
 ], (obj, val) => {
     obj['[object ' + val + 'Array]'] = true;
     return obj;
-}, {} as Record<string, boolean>);
+}, createObject() as Record<string, boolean>);
 
-const objToString = Object.prototype.toString;
+const objectProto = Object.prototype;
+const objToString = objectProto.toString;
+const objHasOwnProperty = objectProto.hasOwnProperty;
 
 const arrayProto = Array.prototype;
 const nativeForEach = arrayProto.forEach;
@@ -45,7 +47,7 @@ const nativeMap = arrayProto.map;
 // In case some env may redefine the global variable `Function`.
 const ctorFunction = function () {}.constructor;
 const protoFunction = ctorFunction ? ctorFunction.prototype : null;
-const protoKey = '__proto__';
+const PROTO_KEY = '__proto__';
 
 
 let idStart = 0x0907;
@@ -67,6 +69,38 @@ export function logError(...args: any[]) {
         console.error.apply(console, args);
     }
 }
+
+/**
+ * @tutorial [DISALLOW_PROTO_KEY]
+ *  Utils, such as `clone`, `merge`, `extend`, `defaults`, `keys`, etc., uniformly reject
+ *  '__proto__' key.
+ *  REASON1: Potential prototype pollution via a user-provided key.
+ *      ```js
+ *      // Consider this case (may be typical in practice):
+ *      var source = {xx: 123, ['__proto__']: 999};
+ *      var keys = Object.keys(source); // Get ['xx', '__proto__']
+ *      var target = {};
+ *      Object.assign(target, source); // `__proto__: 999` will not be assigned.
+ *      Object.keys(target); // Get ['xx']
+ *      for (const key of keys) { target[key].pollute = 123; } // Polluted.
+ *      ```
+ *  REASON2: Functional broken.
+ *      ```js
+ *      var source = Object.create(null);
+ *      source.__proto__ = {z: 999}; // Then `__proto__` is an own property.
+ *      var target = {};
+ *      Object.assign(target, source); // `target.__proto__` is modified.
+ *      console.log(target.z); // Get 999; Unexpected, since there is no key 'z' assigned yet.
+ *      ```
+ *  NOTICE:
+ *      If intending to use JS plain object to implement a hashmap that supports arbitrary keys,
+ *      do not use these methods directly, since they filter out '__proto__'. Use `keyUnsafe`,
+ *      `extendUnsafe` instead.
+ */
+export function notProtoKey(key: string): boolean {
+    return key !== PROTO_KEY;
+}
+
 /**
  * Those data types can be cloned:
  *     Plain object, Array, TypedArray, number, string, null, undefined.
@@ -98,7 +132,6 @@ export function clone<T extends any>(source: T): T {
     }
     else if (TYPED_ARRAY[typeStr]) {
         if (!isPrimitive(source)) {
-            /* eslint-disable-next-line */
             const Ctor = source.constructor as typeof Float32Array;
             if (Ctor.from) {
                 result = Ctor.from(source as Float32Array);
@@ -114,8 +147,7 @@ export function clone<T extends any>(source: T): T {
     else if (!BUILTIN_OBJECT[typeStr] && !isPrimitive(source) && !isDom(source)) {
         result = {} as any;
         for (let key in source) {
-            // Check if key is __proto__ to avoid prototype pollution
-            if (source.hasOwnProperty(key) && key !== protoKey) {
+            if (hasOwn(source as object, key) && notProtoKey(key)) {
                 result[key] = clone(source[key]);
             }
         }
@@ -140,8 +172,7 @@ export function merge(target: any, source: any, overwrite?: boolean): any {
     }
 
     for (let key in source) {
-        // Check if key is __proto__ to avoid prototype pollution
-        if (source.hasOwnProperty(key) && key !== protoKey) {
+        if (hasOwn(source, key) && notProtoKey(key)) {
             const targetProp = target[key];
             const sourceProp = source[key];
 
@@ -156,7 +187,6 @@ export function merge(target: any, source: any, overwrite?: boolean): any {
                 && !isPrimitive(sourceProp)
                 && !isPrimitive(targetProp)
             ) {
-                // 如果需要递归覆盖，就递归调用merge
                 merge(targetProp, sourceProp, overwrite);
             }
             else if (overwrite || !(key in target)) {
@@ -183,24 +213,42 @@ export function mergeAll(targetAndSources: any[], overwrite?: boolean): any {
     return result;
 }
 
-export function extend<
+export function extendUnsafe<
     T extends Dictionary<any>,
     S extends Dictionary<any>
->(target: T, source: S): T & S {
-    // @ts-ignore
-    if (Object.assign) {
-        // @ts-ignore
+>(target: T, source: S, opt?: typeof EXTEND_OPT_IGNORE_PROTO): T & S {
+    if (target == null || source == null) {
+        return target as T & S;
+    }
+    if (Object.assign
+        && (opt !== EXTEND_OPT_IGNORE_PROTO || !hasOwn(source, PROTO_KEY))
+    ) {
         Object.assign(target, source);
     }
-    else {
+    else { // Unlikely to enter this code.
+        target = Object(target);
         for (let key in source) {
-            // Check if key is __proto__ to avoid prototype pollution
-            if (source.hasOwnProperty(key) && key !== protoKey) {
+            if (hasOwn(source, key)
+                && (opt !== EXTEND_OPT_IGNORE_PROTO || notProtoKey(key))
+            ) {
                 (target as S & T)[key] = (source as T & S)[key];
             }
         }
     }
     return target as T & S;
+}
+const EXTEND_OPT_IGNORE_PROTO = 1;
+
+/**
+ * NOTICE:
+ *  - Symbol properties is not supported.
+ *  - Contrary to `Object.assign`, it does not throw if `target` is null/undefined.
+ */
+export function extend<
+    T extends Dictionary<any>,
+    S extends Dictionary<any>
+>(target: T, source: S): T & S {
+    return extendUnsafe(target, source, EXTEND_OPT_IGNORE_PROTO);
 }
 
 export function assignProps<
@@ -237,10 +285,10 @@ export function defaults<
     T extends Dictionary<any>,
     S extends Dictionary<any>
 >(target: T, source: S, overlay?: boolean): T & S {
-    const keysArr = keys(source);
+    const keysArr = keysUnsafe(source);
     for (let i = 0, len = keysArr.length; i < len; i++) {
         let key = keysArr[i];
-        if ((overlay ? source[key] != null : (target as T & S)[key] == null)) {
+        if (notProtoKey(key) && (overlay ? source[key] != null : (target as T & S)[key] == null)) {
             (target as S & T)[key] = (source as T & S)[key];
         }
     }
@@ -280,7 +328,7 @@ export function inherits(clazz: Function, baseClazz: Function) {
     clazz.prototype = new (F as any)();
 
     for (let prop in clazzPrototype) {
-        if (clazzPrototype.hasOwnProperty(prop)) {
+        if (hasOwn(clazzPrototype, prop)) {
             clazz.prototype[prop] = clazzPrototype[prop];
         }
     }
@@ -354,7 +402,7 @@ export function each<I extends Dictionary<any> | any[] | readonly any[] | ArrayL
     }
     else {
         for (let key in arr) {
-            if (arr.hasOwnProperty(key)) {
+            if (hasOwn(arr, key)) {
                 cb.call(context, (arr as Dictionary<any>)[key], key as any, arr);
             }
         }
@@ -459,27 +507,47 @@ export function find<T, Context>(
 }
 
 /**
- * Get all object keys
+ * [CAVEAT]: In most cases, function `keys` is preferable rather than `keysUnsafe`.
  *
- * Will return an empty array if obj is null/undefined
+ * Get all object own enumerable keys. It always returns an array.
  */
-export function keys<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
+export function keysUnsafe<T extends object>(
+    obj: T,
+    opt?: typeof KEYS_OPT_IGNORE_PROTO
+): (KeyOfDistributive<T> & string)[] {
     if (!obj) {
         return [];
     }
+
+    let keyList: TKeys[];
     // Return type should be `keyof T` but exclude `number`, becuase
     // `Object.keys` only return string rather than `number | string`.
     type TKeys = KeyOfDistributive<T> & string;
     if (Object.keys) {
-        return Object.keys(obj) as TKeys[];
+        keyList = Object.keys(obj) as TKeys[];
     }
-    let keyList: TKeys[] = [];
-    for (let key in obj) {
-        if (obj.hasOwnProperty(key)) {
-            keyList.push(key as any);
+    else {
+        keyList = [];
+        for (let key in obj) {
+            if (hasOwn(obj, key)) {
+                keyList.push(key as any);
+            }
         }
     }
+    if (opt === KEYS_OPT_IGNORE_PROTO && hasOwn(obj, PROTO_KEY)) {
+        keyList = filter(keyList, notProtoKey) as TKeys[]; // Unlikely to happen.
+    }
     return keyList;
+}
+const KEYS_OPT_IGNORE_PROTO = 1;
+
+/**
+ * CAVEAT: Symbol properties is not supported.
+ *
+ * Get all object own keys, except for '__proto__' (@see DISALLOW_PROTO_KEY ).
+ */
+export function keys<T extends object>(obj: T): (KeyOfDistributive<T> & string)[] {
+    return keysUnsafe(obj, KEYS_OPT_IGNORE_PROTO);
 }
 
 // Remove this type in returned function. Or it will conflicts wicth callback with given context. Like Eventful.
@@ -689,7 +757,7 @@ export function isPrimitive(obj: any): boolean {
 }
 
 interface MapInterface<T, KEY extends string | number = string | number> {
-    delete(key: KEY): boolean;
+    delete(key: KEY): void; // NOTE: Map['delete'] returns boolean, but unnecessary here.
     has(key: KEY): boolean;
     get(key: KEY): T | undefined;
     set(key: KEY, value: T): this;
@@ -698,27 +766,29 @@ interface MapInterface<T, KEY extends string | number = string | number> {
 }
 
 class MapPolyfill<T, KEY extends string | number = string | number> implements MapInterface<T, KEY> {
-    private data: Record<KEY, T> = {} as Record<KEY, T>;
+    private data: Record<string, T> = createObject();
 
-    delete(key: KEY): boolean {
-        const existed = this.has(key);
-        if (existed) {
-            delete this.data[key];
-        }
-        return existed;
+    delete(key: KEY): void {
+        delete this.data[mapPolyfillMakeSafeKey(key)];
     }
     has(key: KEY): boolean {
-        return this.data.hasOwnProperty(key);
+        return hasOwn(this.data, mapPolyfillMakeSafeKey(key));
     }
     get(key: KEY): T | undefined {
-        return this.data[key];
+        const safeKey = mapPolyfillMakeSafeKey(key);
+        const data = this.data;
+        return hasOwn(data, safeKey) ? data[safeKey] : undefined;
     }
     set(key: KEY, value: T): this {
-        this.data[key] = value;
+        this.data[mapPolyfillMakeSafeKey(key)] = value;
         return this;
     }
     keys(): KEY[] {
-        return keys(this.data);
+        const keyList = keysUnsafe(this.data);
+        for (let i = 0; i < keyList.length; i++) {
+            keyList[i] = mapPolyfillGetOriginalKey(keyList[i]);
+        }
+        return keyList as KEY[];
     }
     forEach(callback: (value: T, key: KEY) => void): void {
         // This is a potential performance bottleneck, see details in
@@ -726,11 +796,20 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
         // less likely to occur as we default to native maps when possible.
         const data = this.data;
         for (const key in data) {
-            if (data.hasOwnProperty(key)) {
-                callback(data[key], key);
+            if (hasOwn(data, key)) {
+                callback(data[key], mapPolyfillGetOriginalKey(key));
             }
         }
     }
+}
+function mapPolyfillMakeSafeKey<KEY extends string | number>(key: KEY): string {
+    // Escape from built-in properties, e.g., `__proto__`, `toString`. And distinguish type.
+    const type = isNumber(key) ? 1 : 2;
+    return type + '' + key;
+}
+function mapPolyfillGetOriginalKey<KEY extends string | number>(safeKey: string): KEY {
+    const key = safeKey.slice(1);
+    return (+safeKey[0] === 1 ? +key : key) as KEY;
 }
 
 // We want to use native Map if it is available, but we do not want to polyfill the global scope
@@ -738,7 +817,6 @@ class MapPolyfill<T, KEY extends string | number = string | number> implements M
 const isNativeMapSupported = typeof Map === 'function';
 function maybeNativeMap<T, KEY extends string | number = string | number>(): MapInterface<T, KEY> {
     // Map may be a native class if we are running in an ES6 compatible environment.
-    // eslint-disable-next-line
     return (isNativeMapSupported ? new Map<KEY, T>() : new MapPolyfill<T, KEY>()) as MapInterface<T, KEY>;
 }
 
@@ -747,7 +825,7 @@ function maybeNativeMap<T, KEY extends string | number = string | number>(): Map
  * @param {Object} obj
  */
 export class HashMap<T, KEY extends string | number = string | number> {
-    data: MapInterface<T, KEY>
+    private data: MapInterface<T, KEY>
 
     constructor(obj?: HashMap<T, KEY> | { [key in KEY]?: T } | KEY[]) {
         const isArr = isArray(obj);
@@ -819,10 +897,12 @@ export function concatArray<T, R>(a: ArrayLike<T>, b: ArrayLike<R>): ArrayLike<T
     return newArray;
 }
 
-export function createObject<T>(proto?: object, properties?: T): T {
+export function createObject<T>(proto?: object | NullUndefined, properties?: T): T {
     // Performance of Object.create
     // https://jsperf.com/style-strategy-proto-or-others
     let obj: T;
+    // NOTE: `proto` can only be Object or `null`; other values causes `Object.create` to throw TypeError.
+    proto = proto || null;
     if (Object.create) {
         obj = Object.create(proto);
     }
@@ -848,8 +928,43 @@ export function disableUserSelect(dom: HTMLElement) {
     (domStyle as any)['-webkit-touch-callout'] = 'none';
 }
 
-export function hasOwn(own: object, prop: string): boolean {
-    return own.hasOwnProperty(prop);
+export function hasOwn(obj: object, prop: string): boolean {
+    // NOTE: `Object.create(null)` has no `hasOwnProperty` method.
+    return objHasOwnProperty.call(obj, prop);
+}
+
+export function isPrototypeOf(proto: object, obj: object): boolean {
+    // NOTE: `Object.create(null)` has no `isPrototypeOf` method.
+    return objectProto.isPrototypeOf.call(proto, obj);
+}
+
+/**
+ * Performs string replacement with a literal replacement string.
+ * `str.replace(pattern, replacement);` accepts `$` as a special character, which breaks
+ * the normal display of '$' unexpectedly, and may introduce security risks in certain
+ * cases. For example, if `src` is from trusted source and includes HTML tags, and
+ * `replacement` is from untrusted source and is escaped via `encodeHTML` before `replace`,
+ * and the returned string is assigned to `innerHTML`.
+ */
+export function stringReplace(
+    src: string,
+    // A customized `Symbol.replace` is not allowed here, which is rarely used and may
+    // break the use of `_stringReplacementReturn` if reentrying `stringReplace`.
+    // However, no runtime validation is performed for that.
+    pattern: string | RegExp,
+    // Do not support function here - no such case currenty, and it's generally not safe
+    // if both string and function are allowed and from a untrusted source.
+    replacement: string
+): string {
+    if (platformApi.legacyStrRpl) {
+        return src.replace(pattern, replacement);
+    }
+    _stringReplacementReturn = replacement;
+    return src.replace(pattern, _stringReplacementFn);
+}
+let _stringReplacementReturn: string; // A quick optimization.
+function _stringReplacementFn(): string {
+    return _stringReplacementReturn;
 }
 
 export function noop() {}

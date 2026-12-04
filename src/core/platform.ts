@@ -1,3 +1,7 @@
+/**
+ * This is a bottommost module. Do not introduce value reference to other modules.
+ */
+
 export const DEFAULT_FONT_SIZE = 12;
 export const DEFAULT_FONT_FAMILY = 'sans-serif';
 export const DEFAULT_FONT = `${DEFAULT_FONT_SIZE}px ${DEFAULT_FONT_FAMILY}`;
@@ -13,6 +17,7 @@ interface Platform {
     ): HTMLImageElement
     // Testing friendly to control frames
     getTime(): number
+    legacyStrRpl: boolean
 }
 
 // Text width map used for environment there is no canvas
@@ -33,7 +38,7 @@ interface Platform {
 const OFFSET = 20;
 const SCALE = 100;
 // TODO other basic fonts?
-// eslint-disable-next-line
+// eslint-disable-next-line max-len, quotes
 const defaultWidthMapStr = `007LLmW'55;N0500LLLLLLLLLL00NNNLzWW\\\\WQb\\0FWLg\\bWb\\WQ\\WrWWQ000CL5LLFLL0LL**F*gLLLL5F0LF\\FFF5.5N`;
 
 function getTextWidthMap(mapStr: string): Record<string, number> {
@@ -105,13 +110,15 @@ export const platformApi: Platform = {
     getTime(): number {
         // Indicatively, Date.now can be executed in 13,025,305 ops/second in a certain env.
         return Date.now ? Date.now() : +(new Date());
-    }
+    },
+
+    legacyStrRpl: false,
 };
 
 export function setPlatformAPI(newPlatformApis: Partial<Platform>) {
     for (let key in platformApi) {
         // Don't assign unknown methods.
-        if (platformApi.hasOwnProperty(key) && (newPlatformApis as any)[key]) {
+        if (platformApi.hasOwnProperty(key) && (newPlatformApis as any)[key] != null) {
             (platformApi as any)[key] = (newPlatformApis as any)[key];
         }
     }
