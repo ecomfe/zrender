@@ -13,7 +13,9 @@ function createPainter() {
         getContext: () => context
     } as unknown as HTMLCanvasElement;
     const storage = new Storage();
-    const painter = new CanvasPainter(canvas, storage, {useDirtyRect: true, devicePixelRatio: 1}, 1);
+    const painter = new CanvasPainter(canvas, storage, {
+        width: 400, height: 200, useDirtyRect: true, devicePixelRatio: 1
+    }, 1);
     const rects = [20, 300].map(function (x) {
         const rect = new Rect({shape: {x, y: 20, width: 20, height: 20}, style: {fill: 'red'}});
         rect.beforeBrush = jest.fn();
@@ -46,6 +48,17 @@ describe('CanvasPainter dirty rectangles', function () {
         jest.clearAllMocks();
         painter.refresh({paintAll: true});
         expect(context.clearRect).toHaveBeenCalledWith(0, 0, 400, 200);
+        rects.forEach(rect => expect(rect.beforeBrush).toHaveBeenCalledTimes(1));
+    });
+
+    it('repaints unchanged elements after resizing the canvas', function () {
+        const {painter, rects, context} = createPainter();
+        painter.refresh();
+        jest.clearAllMocks();
+        painter.resize(600, 300);
+        expect(painter.getWidth()).toBe(600);
+        expect(painter.getHeight()).toBe(300);
+        expect(context.clearRect).toHaveBeenCalledWith(0, 0, 600, 300);
         rects.forEach(rect => expect(rect.beforeBrush).toHaveBeenCalledTimes(1));
     });
 
