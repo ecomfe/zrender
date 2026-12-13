@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>getRenderedCanvas with custom layers</title>
+    <script src="./lib/config.js"></script>
+    <script src="../dist/zrender.js"></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+        body { font-family: sans-serif; }
+        #main { width: 300px; height: 200px; position: relative; border: 1px solid #ccc; }
+        .export { display: inline-block; margin: 10px 20px 0 0; vertical-align: top; }
+        .export img { width: 300px; height: 200px; border: 1px solid #ccc; display: block; }
+        .pass { color: green; }
+        .fail { color: red; }
+    </style>
+</head>
+<body>
+    <p>
+        Custom layers (like the WebGL layers of echarts-gl) must appear in the exported image
+        at their z-order, whatever the export pixel ratio is.
+        Expected in every image: blue left half (built-in layer), red right half (custom layer below),
+        green square at the top right (custom layer above).
+    </p>
+    <div id="main"></div>
+    <div id="exports"></div>
+    <script type="text/javascript">
+    var DPR = 1;
+    var zr = zrender.init(document.getElementById('main'), {devicePixelRatio: DPR});
+    var width = zr.getWidth();
+    var height = zr.getHeight();
+
+    // A layer that zrender does not draw itself, like `LayerGL` of echarts-gl.
+    function createCustomLayer(draw) {
+        var dom = document.createElement('canvas');
+        dom.width = width * DPR;
+        dom.height = height * DPR;
+        dom.style.cssText = 'position:absolute;left:0;top:0;width:' + width + 'px;height:' + height + 'px';
+        var layer = {
+            dom: dom,
+            resize: function () {},
+            refresh: function () {
+                var ctx = dom.getContext('2d');
+                ctx.clearRect(0, 0, dom.width, dom.height);
+                draw(ctx, dom.width, dom.height);
+            },
+            // Same contract as `LayerGL#renderToCanvas` in echarts-gl.
+            renderToCanvas: function (ctx) {
+                ctx.drawImage(dom, 0, 0, ctx.canvas.width, ctx.canvas.height);
+            }
+        };
+        layer.refresh();
+        return layer;
+    }
+
+    zr.painter.insertLayer(-1, createCustomLayer(function (ctx, w, h) {
+        ctx.fillStyle = 'red';
+        ctx.fillRect(0, 0, w, h);
+    }));
+    zr.painter.insertLayer(1, createCustomLayer(function (ctx, w, h) {
+        ctx.fillStyle = 'lime';
+        ctx.fillRect(w * 0.75, 0, w * 0.25, h * 0.25);
+    }));
+
+    // Translated, so brushing it leaves a transform on the context of the exported canvas.
+    zr.add(new zrender.Rect({
+        zlevel: 0,
+        x: 10,
+        y: 10,
+        shape: {x: -10, y: -10, width: width / 2, height: height},
+        style: {fill: 'blue'}
+    }));
+    zr.refreshImmediately();
+
+    // [name, x ratio, y ratio, expected rgb]
+    var samples = [
+        ['built-in layer', 0.25, 0.5, [0, 0, 255]],
+        ['custom layer below', 0.6, 0.75, [255, 0, 0]],
+        ['custom layer above', 0.9, 0.1, [0, 255, 0]]
+    ];
+
+    function checkExport(pixelRatio) {
+        var canvas = zr.painter.getRenderedCanvas({pixelRatio: pixelRatio});
+        var ctx = canvas.getContext('2d');
+        var failures = [];
+        samples.forEach(function (sample) {
+            var x = Math.floor(canvas.width * sample[1]);
+            var y = Math.floor(canvas.height * sample[2]);
+            var rgb = Array.prototype.slice.call(ctx.getImageData(x, y, 1, 1).data, 0, 3);
+            if (rgb.join() !== sample[3].join()) {
+                failures.push(sample[0] + ': got rgb(' + rgb.join() + '), expected rgb(' + sample[3].join() + ')');
+            }
+        });
+
+        var box = document.createElement('div');
+        box.className = 'export';
+        var img = document.createElement('img');
+        img.src = canvas.toDataURL();
+        var result = document.createElement('div');
+        result.className = failures.length ? 'fail' : 'pass';
+        result.innerHTML = 'pixelRatio ' + pixelRatio + ' (painter dpr ' + DPR + '): '
+            + (failures.length ? 'FAIL<br>' + failures.join('<br>') : 'PASS');
+        box.appendChild(img);
+        box.appendChild(result);
+        document.getElementById('exports').appendChild(box);
+        return !failures.length;
+    }
+
+    window.exportResults = [1, 2].map(checkExport);
+    </script>
+</body>
+</html>
