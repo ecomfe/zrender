@@ -4,7 +4,7 @@ import { SVGVNodeAttrs, BrushScope, createBrushScope} from './core';
 import Path from '../graphic/Path';
 import SVGPathRebuilder from './SVGPathRebuilder';
 import PathProxy from '../core/PathProxy';
-import { getPathPrecision, getSRTTransformString } from './helper';
+import { getMatrixStr, getPathPrecision, getSRTTransformString } from './helper';
 import { createObject, each, extend, filter, isNumber, isString, keys, notProtoKey } from '../core/util';
 import Animator from '../animation/Animator';
 import CompoundPath from '../graphic/CompoundPath';
@@ -237,7 +237,6 @@ export function createCSSAnimation(
         }
 
         // Find all transform animations.
-        // TODO origin, parent
         for (let i = 0; i < len; i++) {
             const animator = animators[i];
             const targetProp = animator.targetName;
@@ -249,13 +248,26 @@ export function createCSSAnimation(
             }
         }
 
+        const parentTransform = el.parent && el.parent.transform;
         const transformKfsPercents = keys(transformKfs);
         for (let idx = 0; idx < transformKfsPercents.length; idx++) {
             const percent = transformKfsPercents[idx];
             const transform = {} as Transformable;
             copyTransform(transform, el);
             extend(transform, transformKfs[percent]);
-            const str = getSRTTransformString(transform);
+            let str = getSRTTransformString(transform);
+            if (parentTransform) {
+                // SVG paths are flattened, so CSS replaces their world transform.
+                // Move the parent matrix into the coordinate space of the CSS origin.
+                const [a, b, c, d, e, f] = parentTransform;
+                const { originX, originY } = transform;
+                const parent = getMatrixStr([
+                    a, b, c, d,
+                    e + (a - 1) * originX + c * originY,
+                    f + b * originX + (d - 1) * originY
+                ]);
+                str = str ? parent + ' ' + str : parent;
+            }
             const timingFunction = transformKfs[percent][animationTimingFunctionAttrName];
             finalKfs[percent] = str ? {
                 transform: str
