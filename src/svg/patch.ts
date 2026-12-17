@@ -8,30 +8,27 @@
  * https://github.com/paldepind/snabbdom/blob/master/LICENSE
  */
 
-import { hasOwn, isArray, isObject, keys } from '../core/util';
-import { createElement, createVNode, SVGVNode, XMLNS, XML_NAMESPACE, XLINKNS } from './core';
+import { NullUndefined } from '../core/types';
+import {
+    assert, createObject, hasOwn, isArray, isObject, mayBeNotNullProto, notNullish, PROTO_KEY
+} from '../core/util';
+import {
+    createElement, createVNode, SVGVNode, XMLNS, XML_NAMESPACE, XLINKNS, getVnodeDictVal
+} from './core';
 import * as api from './domapi';
 
 const colonChar = 58;
 const xChar = 120;
 const emptyNode = createVNode('', '');
 
-type NonUndefined<T> = T extends undefined ? never : T;
-
-function isUndef(s: any): boolean {
-    return s === undefined;
-}
-
-function isDef<A>(s: A): s is NonUndefined<A> {
-    return s !== undefined;
-}
 
 function createKeyToOldIdx(
     children: SVGVNode[],
     beginIdx: number,
     endIdx: number
 ): KeyToIndexMap {
-    const map: KeyToIndexMap = {};
+
+    const map: KeyToIndexMap = createObject();
     for (let i = beginIdx; i <= endIdx; ++i) {
         const key = children[i].key;
         if (key !== undefined) {
@@ -56,35 +53,40 @@ function sameVnode(vnode1: SVGVNode, vnode2: SVGVNode): boolean {
 type KeyToIndexMap = { [key: string]: number };
 
 function createElm(vnode: SVGVNode): Node {
-    let i: any;
     const children = vnode.children;
     const tag = vnode.tag;
+    const text = vnode.text;
     // if (tag === '!') {
-    //     if (isUndef(vnode.text)) {
+    //     if (!notNullish(text)) {
     //         vnode.text = '';
     //     }
     //     vnode.elm = api.createComment(vnode.text!);
     // }
     // else
-    if (isDef(tag)) {
+    if (notNullish(tag)) {
+        if (process.env.NODE_ENV !== 'production') {
+            // Guard for security, though tag can only come from this codebase currently.
+            assert(tag !== 'script');
+        }
+        // NOTE: Create `<style>` element is allowed for SVG.
         const elm = (vnode.elm = createElement(tag));
 
         updateAttrs(emptyNode, vnode);
 
         if (isArray(children)) {
-            for (i = 0; i < children.length; ++i) {
+            for (let i = 0; i < children.length; ++i) {
                 const ch = children[i];
                 if (ch != null) {
                     api.appendChild(elm, createElm(ch));
                 }
             }
         }
-        else if (isDef(vnode.text) && !isObject(vnode.text)) {
-            api.appendChild(elm, api.createTextNode(vnode.text));
+        else if (notNullish(text) && !isObject(text)) {
+            api.appendChild(elm, api.createTextNode(text));
         }
     }
     else {
-        vnode.elm = api.createTextNode(vnode.text!);
+        vnode.elm = api.createTextNode(text);
     }
     return vnode.elm;
 }
@@ -108,7 +110,7 @@ function removeVnodes(parentElm: Node, vnodes: SVGVNode[], startIdx: number, end
     for (; startIdx <= endIdx; ++startIdx) {
         const ch = vnodes[startIdx];
         if (ch != null) {
-            if (isDef(ch.tag)) {
+            if (notNullish(ch.tag)) {
                 const parent = api.parentNode(ch.elm);
                 api.removeChild(parent, ch.elm);
             }
@@ -121,63 +123,107 @@ function removeVnodes(parentElm: Node, vnodes: SVGVNode[], startIdx: number, end
 }
 
 export function updateAttrs(oldVnode: SVGVNode, vnode: SVGVNode): void {
-    const elm = vnode.elm as SVGElement;
-    const oldAttrs = oldVnode && oldVnode.attrs || {};
-    const attrs = vnode.attrs || {};
+    updateAttrsDiffAndUpdate(
+        vnode,
+        oldVnode && oldVnode.attrs,
+        vnode.attrs,
+        updateAttrsOthersDoSet,
+        updateAttrsOthersDoRemove
+    );
+    updateAttrsDiffAndUpdate(
+        vnode,
+        oldVnode && oldVnode.stl,
+        vnode.stl,
+        updateAttrsStyleDoSet,
+        updateAttrsStyleDoRemove
+    );
+}
 
-    if (oldAttrs === attrs) {
+function updateAttrsDiffAndUpdate<TVal>(
+    vnode: SVGVNode,
+    dictOld: Record<string, TVal> | NullUndefined,
+    dictNew: Record<string, TVal> | NullUndefined,
+    // `val` should be guaranteed to be non-nullish.
+    doSet: (elm: SVGElement, key: string, val: TVal) => void,
+    doRemove: (elm: SVGElement, key: string) => void
+): void {
+    const elm = vnode.elm as SVGElement;
+    if (dictOld === dictNew) {
         return;
     }
-
-    // update modified attributes, add new attributes
-    const attrKeys = keys(attrs);
-    for (let idx = 0; idx < attrKeys.length; idx++) {
-        const key = attrKeys[idx];
-        const cur = attrs[key];
-        const old = oldAttrs[key];
-        if (old !== cur) {
-            if (cur === true) {
-                elm.setAttribute(key, '');
-            }
-            else if (cur === false) {
-                elm.removeAttribute(key);
-            }
-            else {
-                if (key === 'style') {
-                    elm.style.cssText = cur as string;
-                }
-                else if (key.charCodeAt(0) !== xChar) {
-                    elm.setAttribute(key, cur as any);
-                }
-                // TODO
-                else if (key === 'xmlns:xlink' || key === 'xmlns') {
-                    elm.setAttributeNS(XMLNS, key, cur as any);
-                }
-                else if (key.charCodeAt(3) === colonChar) {
-                    // Assume xml namespace
-                    elm.setAttributeNS(XML_NAMESPACE, key, cur as any);
-                }
-                else if (key.charCodeAt(5) === colonChar) {
-                    // Assume xlink namespace
-                    elm.setAttributeNS(XLINKNS, key, cur as any);
-                }
-                else {
-                    elm.setAttribute(key, cur as any);
-                }
+    const checkHasOwnNew = dictNew && mayBeNotNullProto(dictNew);
+    const checkHasOwnOld = dictOld && mayBeNotNullProto(dictOld);
+    if (dictNew) {
+        assert(!hasOwn(dictNew, PROTO_KEY));
+        // eslint-disable-next-line guard-for-in
+        for (const key in dictNew) {
+            const valNew = getVnodeDictVal(dictNew, key, checkHasOwnNew);
+            if (notNullish(valNew)
+                && (!dictOld || getVnodeDictVal(dictOld, key, checkHasOwnOld) !== valNew)
+            ) {
+                doSet(elm, key, valNew);
             }
         }
     }
-
-    // remove removed attributes
-    // use `in` operator since the previous `for` iteration uses it (.i.e. add even attributes with undefined value)
-    // the other option is to remove all attributes with value == undefined
-    const oldAttrKeys = keys(oldAttrs);
-    for (let idx = 0; idx < oldAttrKeys.length; idx++) {
-        const key = oldAttrKeys[idx];
-        if (!(hasOwn(attrs, key))) {
-            elm.removeAttribute(key);
+    if (dictOld) {
+        // eslint-disable-next-line guard-for-in
+        for (const key in dictOld) {
+            const valOld = getVnodeDictVal(dictOld, key, checkHasOwnOld);
+            if (notNullish(valOld)
+                && (!dictNew || !notNullish(getVnodeDictVal(dictNew, key, checkHasOwnNew)))
+            ) {
+                doRemove(elm, key);
+            }
         }
     }
+}
+
+function updateAttrsOthersDoSet(
+    elm: SVGElement, key: string, val: Omit<SVGVNode['attrs'], 'style'>[string]
+): void {
+    if (val === true) {
+        elm.setAttribute(key, '');
+    }
+    else if (val === false) {
+        elm.removeAttribute(key);
+    }
+    else if (key.charCodeAt(0) !== xChar) {
+        elm.setAttribute(key, val as any);
+    }
+    // TODO
+    else if (key === 'xmlns:xlink' || key === 'xmlns') {
+        elm.setAttributeNS(XMLNS, key, val as any);
+    }
+    else if (key.charCodeAt(3) === colonChar) {
+        // Assume xml namespace
+        elm.setAttributeNS(XML_NAMESPACE, key, val as any);
+    }
+    else if (key.charCodeAt(5) === colonChar) {
+        // Assume xlink namespace
+        elm.setAttributeNS(XLINKNS, key, val as any);
+    }
+    else {
+        elm.setAttribute(key, val as any);
+    }
+}
+
+function updateAttrsOthersDoRemove(
+    elm: SVGElement, key: string
+): void {
+    elm.removeAttribute(key);
+}
+
+function updateAttrsStyleDoSet(
+    elm: SVGElement, key: string, val: string
+): void {
+    // @see ZR_SECURITY_INJECTION.
+    elm.style.setProperty(key, val);
+}
+
+function updateAttrsStyleDoRemove(
+    elm: SVGElement, key: string
+): void {
+    elm.style.removeProperty(key);
 }
 
 
@@ -233,11 +279,11 @@ function updateChildren(parentElm: Node, oldCh: SVGVNode[], newCh: SVGVNode[]) {
             newStartVnode = newCh[++newStartIdx];
         }
         else {
-            if (isUndef(oldKeyToIdx)) {
+            if (!notNullish(oldKeyToIdx)) {
                 oldKeyToIdx = createKeyToOldIdx(oldCh, oldStartIdx, oldEndIdx);
             }
             idxInOld = oldKeyToIdx[newStartVnode.key];
-            if (isUndef(idxInOld)) {
+            if (!notNullish(idxInOld)) {
                 // New element
                 api.insertBefore(parentElm, createElm(newStartVnode), oldStartVnode.elm!);
             }
@@ -270,36 +316,39 @@ function patchVnode(oldVnode: SVGVNode, vnode: SVGVNode) {
     const elm = (vnode.elm = oldVnode.elm)!;
     const oldCh = oldVnode.children;
     const ch = vnode.children;
+    const oldTx = oldVnode.text;
+    const tx = vnode.text;
+
     if (oldVnode === vnode) {
         return;
     }
 
     updateAttrs(oldVnode, vnode);
 
-    if (isUndef(vnode.text)) {
-        if (isDef(oldCh) && isDef(ch)) {
+    if (!notNullish(tx)) {
+        if (notNullish(oldCh) && notNullish(ch)) {
             if (oldCh !== ch) {
                 updateChildren(elm, oldCh, ch);
             }
         }
-        else if (isDef(ch)) {
-            if (isDef(oldVnode.text)) {
+        else if (notNullish(ch)) {
+            if (notNullish(oldTx)) {
                 api.setTextContent(elm, '');
             }
             addVnodes(elm, null, ch, 0, ch.length - 1);
         }
-        else if (isDef(oldCh)) {
+        else if (notNullish(oldCh)) {
             removeVnodes(elm, oldCh, 0, oldCh.length - 1);
         }
-        else if (isDef(oldVnode.text)) {
+        else if (notNullish(oldTx)) {
             api.setTextContent(elm, '');
         }
     }
-    else if (oldVnode.text !== vnode.text) {
-        if (isDef(oldCh)) {
+    else if (oldTx !== tx) {
+        if (notNullish(oldCh)) {
             removeVnodes(elm, oldCh, 0, oldCh.length - 1);
         }
-        api.setTextContent(elm, vnode.text!);
+        api.setTextContent(elm, tx);
     }
 }
 

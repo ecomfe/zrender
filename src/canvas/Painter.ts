@@ -63,21 +63,22 @@ function createRoot(width: number, height: number) {
     const domRoot = document.createElement('div');
 
     // domRoot.onselectstart = returnFalse; // Avoid page selected
-    domRoot.style.cssText = [
-        'position:relative',
-        // IOS13 safari probably has a compositing bug (z order of the canvas and the consequent
-        // dom does not act as expected) when some of the parent dom has
-        // `-webkit-overflow-scrolling: touch;` and the webpage is longer than one screen and
-        // the canvas is not at the top part of the page.
-        // Check `https://bugs.webkit.org/show_bug.cgi?id=203681` for more details. We remove
-        // this `overflow:hidden` to avoid the bug.
-        // 'overflow:hidden',
-        'width:' + width + 'px',
-        'height:' + height + 'px',
-        'padding:0',
-        'margin:0',
-        'border-width:0'
-    ].join(';') + ';';
+    const stl = domRoot.style;
+    // Use CSSOM API rather than `cssText` for safety, since width/height are user inputs.
+    stl.cssText = '';
+    stl.position = 'relative';
+    // IOS13 safari probably has a compositing bug (z order of the canvas and the consequent
+    // dom does not act as expected) when some of the parent dom has
+    // `-webkit-overflow-scrolling: touch;` and the webpage is longer than one screen and
+    // the canvas is not at the top part of the page.
+    // Check `https://bugs.webkit.org/show_bug.cgi?id=203681` for more details. We remove
+    // this `overflow:hidden` to avoid the bug.
+    // 'overflow:hidden',
+    stl.width = width + 'px';
+    stl.height = height + 'px';
+    stl.padding = '0';
+    stl.margin = '0';
+    stl.borderWidth = '0';
 
     return domRoot;
 }

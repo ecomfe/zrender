@@ -47,7 +47,10 @@ const nativeMap = arrayProto.map;
 // In case some env may redefine the global variable `Function`.
 const ctorFunction = function () {}.constructor;
 const protoFunction = ctorFunction ? ctorFunction.prototype : null;
-const PROTO_KEY = '__proto__';
+export const PROTO_KEY = '__proto__';
+
+const __nativeGetPrototypeOf = Object.getPrototypeOf;
+const nativeGetPrototypeOf = isFunction(__nativeGetPrototypeOf) ? __nativeGetPrototypeOf : undefined;
 
 
 let idStart = 0x0907;
@@ -99,6 +102,13 @@ export function logError(...args: any[]) {
  */
 export function notProtoKey(key: string): boolean {
     return key !== PROTO_KEY;
+}
+
+/**
+ * Return `true` iff there is any posibility that `obj.__proto__ !== null`.
+ */
+export function mayBeNotNullProto(obj: object): boolean {
+    return !nativeGetPrototypeOf || nativeGetPrototypeOf(obj) !== null;
 }
 
 /**
@@ -987,6 +997,10 @@ export function stringReplace(
 let _stringReplacementReturn: string; // A quick optimization.
 function _stringReplacementFn(): string {
     return _stringReplacementReturn;
+}
+
+export function notNullish<T>(s: T): s is NonNullable<T> {
+    return s != null;
 }
 
 export function noop() {}

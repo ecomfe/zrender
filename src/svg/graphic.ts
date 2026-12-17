@@ -170,7 +170,7 @@ export function brushSVGPath(el: Path, scope: BrushScope) {
     const style = el.style;
     const shape = el.shape;
     const builtinShpDef = builtinShapesDef[el.type];
-    const attrs: SVGVNodeAttrs = {};
+    const attrs: SVGVNodeAttrs = createObject();
     const needsAnimate = scope.animation;
     let svgElType = 'path';
     const strokePercent = el.style.strokePercent;
@@ -301,34 +301,27 @@ export function brushSVGTSpan(el: TSpan, scope: BrushScope) {
         'dominant-baseline': 'central',
         'text-anchor': textAlign
     };
+    let vnodeStl: SVGVNode['stl'] = createObject();
 
     if (hasSeparateFont(style)) {
-        // Set separate font attributes if possible. Or some platform like PowerPoint may not support it.
-        let separatedFontStr = '';
-        const fontStyle = style.fontStyle;
-        const fontSize = parseFontSize(style.fontSize);
-        if (!parseFloat(fontSize)) {    // is 0px
-            return;
-        }
-
-        const fontFamily = style.fontFamily || DEFAULT_FONT_FAMILY;
-        const fontWeight = style.fontWeight;
-        separatedFontStr += `font-size:${fontSize};font-family:${fontFamily};`;
+        // Set separate font attributes if possible. Or some platform like PowerPoint may not support it. (@see #15064)
+        vnodeStl['font-size'] = parseFontSize(style.fontSize);
+        vnodeStl['font-family'] = (style.fontFamily || DEFAULT_FONT_FAMILY) + '';
 
         // TODO reduce the attribute to set. But should it inherit from the container element?
+        const fontStyle = style.fontStyle;
         if (fontStyle && fontStyle !== 'normal') {
-            separatedFontStr += `font-style:${fontStyle};`;
+            vnodeStl['font-style'] = fontStyle + '';
         }
+        const fontWeight = style.fontWeight;
         if (fontWeight && fontWeight !== 'normal') {
-            separatedFontStr += `font-weight:${fontWeight};`;
+            vnodeStl['font-weight'] = fontWeight + '';
         }
-        attrs.style = separatedFontStr;
     }
     else {
         // Use set font manually
-        attrs.style = `font: ${font}`;
+        vnodeStl.font = font + '';
     }
-
 
     if (text.match(/\s/)) {
         // only enabled when have space in text.
@@ -346,7 +339,7 @@ export function brushSVGTSpan(el: TSpan, scope: BrushScope) {
 
     scope.animation && createCSSAnimation(el, attrs, scope);
 
-    return createVNode('text', el.id + '', attrs, undefined, text);
+    return createVNode('text', el.id + '', attrs, undefined, text, vnodeStl);
 }
 
 export function brush(el: Displayable, scope: BrushScope): SVGVNode {
@@ -500,7 +493,7 @@ export function setPattern(
 ) {
     const val = el.style[target] as ImagePatternObject | SVGPatternObject;
     const boundingRect = el.getBoundingRect();
-    const patternAttrs: SVGVNodeAttrs = {};
+    const patternAttrs: SVGVNodeAttrs = createObject();
     const repeat = (val as ImagePatternObject).repeat;
     const noRepeat = repeat === 'no-repeat';
     const repeatX = repeat === 'repeat-x';

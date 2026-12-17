@@ -12,7 +12,7 @@ import {
     retrieveRichStyleOption,
 } from './helper/parseText';
 import TSpan, { TSpanStyleProps } from './TSpan';
-import { retrieve2, each, normalizeCssArray, trim, retrieve3, extend, keys, defaults } from '../core/util';
+import { retrieve2, each, normalizeCssArray, trim, retrieve3, extend, keys, defaults, isString } from '../core/util';
 import { adjustTextX, adjustTextY } from '../contain/text';
 import ZRImage from './Image';
 import Rect from './shape/Rect';
@@ -992,9 +992,9 @@ const VALID_TEXT_VERTICAL_ALIGN = {top: 1, bottom: 1, middle: 1};
 
 const FONT_PARTS = ['fontStyle', 'fontWeight', 'fontSize', 'fontFamily'] as const;
 
-export function parseFontSize(fontSize: number | string) {
+export function parseFontSize(fontSize: number | string): string {
     if (
-        typeof fontSize === 'string'
+        isString(fontSize)
         && (
             fontSize.indexOf('px') !== -1
             || fontSize.indexOf('rem') !== -1
@@ -1003,7 +1003,12 @@ export function parseFontSize(fontSize: number | string) {
     ) {
         return fontSize;
     }
-    else if (!isNaN(+fontSize)) {
+    // NOTE:
+    //  - Since #612, fontSize 0 means 0. (Previously 0 causes fallback to defaults.)
+    //  - Empty string is illegal in a font expressoin.
+    //  - Values like null/undefined/NaN can fall back to defaults, as they always have
+    //    in upstream applications.
+    else if ((fontSize && !isNaN(+fontSize)) || fontSize === 0) {
         return fontSize + 'px';
     }
     else {

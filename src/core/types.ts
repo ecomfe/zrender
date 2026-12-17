@@ -151,5 +151,8 @@ export interface DirtyRectOpts {
 export const XY = ['x', 'y'] as const;
 export const WH = ['width', 'height'] as const;
 
+export const LR = ['left', 'right'] as const;
+export const TB = ['top', 'bottom'] as const;
+
 export const FILL = 'fill';
 export const STROKE = 'stroke';

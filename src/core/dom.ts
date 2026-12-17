@@ -1,8 +1,8 @@
 
 import env from './env';
 import {buildTransformer} from './fourPointsTransform';
-import {Dictionary} from './types';
-import { each } from './util';
+import {LR, NullUndefined, TB} from './types';
+import { createHashMap, each } from './util';
 
 const EVENT_SAVED_PROP = '___zrEVENTSAVED';
 const _calcOut: number[] = [];
@@ -123,8 +123,6 @@ function prepareCoordMarkers(el: HTMLElement, saved: SavedInfo) {
     }
 
     markers = saved.markers = [];
-    const propLR = ['left', 'right'];
-    const propTB = ['top', 'bottom'];
 
     for (let i = 0; i < 4; i++) {
         const marker = document.createElement('div');
@@ -142,10 +140,10 @@ function prepareCoordMarkers(el: HTMLElement, saved: SavedInfo) {
             'height:0',
             // 'width: 5px',
             // 'height: 5px',
-            propLR[idxLR] + ':0',
-            propTB[idxTB] + ':0',
-            propLR[1 - idxLR] + ':auto',
-            propTB[1 - idxTB] + ':auto',
+            LR[idxLR] + ':0',
+            TB[idxTB] + ':0',
+            LR[1 - idxLR] + ':auto',
+            TB[1 - idxTB] + ':auto',
             ''
         ].join('!important;');
         el.appendChild(marker);
@@ -193,19 +191,94 @@ export function isCanvasEl(el: HTMLElement): el is HTMLCanvasElement {
     return el.nodeName.toUpperCase() === 'CANVAS';
 }
 
-const replaceReg = /([&<>"'])/g;
-const replaceMap: Dictionary<string> = {
+export function encodeHTML(source: string | NullUndefined): string {
+    return source == null ? ''
+        : (source + '').replace(encodeHTMLReplaceRegex, encodeHTMLReplacement);
+}
+const encodeHTMLReplaceRegex = /[&<>"']/g;
+const encodeHTMLReplaceMap = createHashMap<string, string>({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
     '"': '&quot;',
     '\'': '&#39;'
-};
+});
+function encodeHTMLReplacement(ch: string): string {
+    return encodeHTMLReplaceMap.get(ch);
+}
 
-export function encodeHTML(source: string): string {
-    return source == null
-        ? ''
-        : (source + '').replace(replaceReg, function (str, c) {
-            return replaceMap[c];
-        });
+/**
+ * CSS from untrusted source must be appropriately escaped for security and correctness. DOM/CSSOM property-level
+ * APIs are preferable because they provide better validation and security guarantees, while DOM-less utils are
+ * also necessary for scenarios such as SVG SSR or SVG file generation. `encodeCSS` addresses this issue.
+ *
+ * `encodeCSS` is intentionally limited in scope:
+ *  - It is designed primarily for security, where delimiters (i.e., ";", "{", "}", "<", ">", "@") and their simple
+ *    escape sequences (preceded by a backslash) are converted to CSS hexadecimal to prevent HTML tag injection and
+ *    CSS declaration injection. It performs only minimal escaping, and does not escape all special characters (as
+ *    `CSS.escape` does for CSS identifiers), since implementing a general-purpose escaper (like `encodeHTML`) is
+ *    unfeasible in CSS and unnecessary in our scenarios. Backslash is not escaped, and other existing CSS escape
+ *    sequences (i.e., a backslash leading sequence) are preserved. Users should explicitly escape special characters
+ *    when necessary, although such cases are rarely in typical CSS usage.
+ *  - It does not sanitize CSS property values or prevent potentially dangerous CSS features (e.g., resource loading
+ *    through `url()`), which is out of the scope of zrender.
+ *
+ * @usage
+ *  ```js
+ *  // NOTE: If `<style>` is embedded in SVG CDATA (recommended), or directly in HTML, do not use `encodeHTML`,
+ *  // since character references are not decoded inside them.
+ *  const embeddedCSSLiteral = `
+ *      .${ encodeCSS(cssClassName) } {
+ *          ${ encodeCSS(propName1 + ':' + propValue1) };
+ *          ${ encodeCSS(propName2 + ':' + propValue2) };
+ *      }
+ *  `;
+ *  // [CSS-embedding case 1]:
+ *  const styleEl1 = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+ *  svgEl.appendChild(styleEl1);
+ *  styleEl1.textContent = embeddedCSSLiteral; // Preferable.
+ *  // [CSS-embedding case 2]:
+ *  const styleEl2 = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+ *  svgEl.appendChild(styleEl2);
+ *  styleEl2.appendChild(document.createTextNode(embeddedCSSLiteral)); // Preferable.
+ *  // [CSS-embedding case 3]:
+ *  document.body.innerHTML +=
+ *      `<svg xmlns="http://www.w3.org/2000/svg"><style> <![CDATA[ ${ embeddedCSSLiteral } ]]> </style></svg>`;
+ *  // [CSS-embedding case 4]:
+ *  document.body.innerHTML +=
+ *      `<style> ${ embeddedCSSLiteral } </style>`;
+ *  // NOTE: It is not recommended to directly embedded `<style>` in SVG without CDATA. Browers ordinarily decode
+ *  // HTML character references, but we cannot assume backward compatibility.
+ *
+ *  // [CSS-inline case 1]:
+ *  // CAVEAT: `encodeHTML` must not be omitted if the composed inline CSS is passed to `innerHTML`.
+ *  const inlineCSSLiteral =
+ *      map( keys( cssPropMap ), propKey => encodeCSS( propKey + ':' + cssPropMap[propKey] ) ).join(';')
+ *  domEl.innerHTML = `<div style="${ encodeHTML( inlineCSSLiteral ) }"></div>`;
+ *  // [CSS-inline case 2]:
+ *  // NOTICE: In DOM-enabled env, using `.cssText =` is not recommended. Use CSSOM property-level APIs instead.
+ *  domEl.style.cssText = inlineCSSLiteral;
+ *  ```
+ */
+export function encodeCSS(source: string): string {
+    return source == null ? ''
+        : (source + '').replace(encodeCSSRegex, encodeCSSReplacement);
+}
+// MEMO:
+//  - "<", ">", "\\<" and "\\>" are escaped to CSS hexadecimal, where "<" and ">" are literally eliminate
+//    regardless of whether they are preceded by backslashes, to prevent premature termination of `<style>`
+//    or an XML CDATA section (i.e., `]]>`) before CSS parsing.
+//  - We conservatively escape both characters because we cannot assume all legacy platforms do not terminate
+//    `<style>` even within CDATA.
+//  - Although end-tag injection is impossible through `style.cssText =` and `styleEl.textContent =`, and can be
+//    prevented via `encodeHTML` when composing `<div style="..."`, we handle these cases consistently for code
+//    simplicity.
+const encodeCSSRegex = /(\\*)([;{}@<>])/g;
+function encodeCSSReplacement(_: string, backslashes: string, ch: string): string {
+    return `${
+        !backslashes ? '\\'
+        : backslashes.length % 2 ? backslashes // odd `backslashes`
+        : backslashes + '\\' // even `backslashes`
+    }${ch.charCodeAt(0).toString(16)} `;
+    // The trailing space is the CSS hexadecimal terminator.
 }
