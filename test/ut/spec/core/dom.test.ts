@@ -54,10 +54,10 @@ describe('zrDOM', function() {
             });
 
             it('test idempotency', () => {
-                encodeCSS(encodeCSS(';')) === encodeCSS(';');
-                encodeCSS(encodeCSS('\\;')) === encodeCSS('\\;');
-                encodeCSS(encodeCSS('<')) === encodeCSS('<');
-                encodeCSS(encodeCSS('\\<')) === encodeCSS('\\<');
+                expect(encodeCSS(encodeCSS(';')) === encodeCSS(';')).toBe(true);
+                expect(encodeCSS(encodeCSS('\\;')) === encodeCSS('\\;')).toBe(true);
+                expect(encodeCSS(encodeCSS('<')) === encodeCSS('<')).toBe(true);
+                expect(encodeCSS(encodeCSS('\\<')) === encodeCSS('\\<')).toBe(true);
             });
 
             it('should correctly handle mixed escaped and unescaped delimiters', () => {
