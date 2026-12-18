@@ -47,7 +47,10 @@ const nativeMap = arrayProto.map;
 // In case some env may redefine the global variable `Function`.
 const ctorFunction = function () {}.constructor;
 const protoFunction = ctorFunction ? ctorFunction.prototype : null;
-const PROTO_KEY = '__proto__';
+export const PROTO_KEY = '__proto__';
+
+const __nativeGetPrototypeOf = Object.getPrototypeOf;
+const nativeGetPrototypeOf = isFunction(__nativeGetPrototypeOf) ? __nativeGetPrototypeOf : undefined;
 
 
 let idStart = 0x0907;
@@ -99,6 +102,13 @@ export function logError(...args: any[]) {
  */
 export function notProtoKey(key: string): boolean {
     return key !== PROTO_KEY;
+}
+
+/**
+ * Return `true` iff there is any posibility that `obj.__proto__ !== null`.
+ */
+export function mayBeNotNullProto(obj: object): boolean {
+    return !nativeGetPrototypeOf || nativeGetPrototypeOf(obj) !== null;
 }
 
 /**
@@ -703,23 +713,45 @@ export function slice<T>(arr: ArrayLike<T>, ...args: SliceParams): T[] {
  * Normalize css liked array configuration
  * e.g.
  *  3 => [3, 3, 3, 3]
+ *  [3] => [3, 3, 3, 3]
  *  [4, 2] => [4, 2, 4, 2]
  *  [4, 3, 2] => [4, 3, 2, 3]
+ *
+ * Fill and return `out` if provided.
  */
-export function normalizeCssArray(val: number | number[]) {
-    if (typeof (val) === 'number') {
-        return [val, val, val, val];
+export function normalizeCssArray(val: number | number[], out?: number[]): number[] {
+    // NOTICE: `out === val` is allowed.
+    const isNum = isNumber(val);
+    const len = isNum ? 1 : (val as number[]).length;
+    if (!out && !isNum && (!len || len > 3)) {
+        // Do not create a new array. This is for case like:
+        // `stl.padding = normalizeCssArray(stl.padding);`
+        // PENDING:
+        //  A historically established behavior: empty array will be retruned directly.
+        return val as number[];
     }
-    const len = val.length;
-    if (len === 2) {
+    out = out || [];
+    if (len === 1) {
+        out[0] = out[1] = out[2] = out[3] = isNum ? val : (val as number[])[0];
+    }
+    else if (len === 2) {
         // vertical | horizontal
-        return [val[0], val[1], val[0], val[1]];
+        out[0] = out[2] = (val as number[])[0];
+        out[1] = out[3] = (val as number[])[1];
     }
     else if (len === 3) {
         // top | horizontal | bottom
-        return [val[0], val[1], val[2], val[1]];
+        out[0] = (val as number[])[0];
+        out[1] = out[3] = (val as number[])[1];
+        out[2] = (val as number[])[2];
     }
-    return val;
+    else {
+        out[0] = (val as number[])[0];
+        out[1] = (val as number[])[1];
+        out[2] = (val as number[])[2];
+        out[3] = (val as number[])[3];
+    }
+    return out;
 }
 
 export function assert(condition: any, message?: string) {
@@ -965,6 +997,10 @@ export function stringReplace(
 let _stringReplacementReturn: string; // A quick optimization.
 function _stringReplacementFn(): string {
     return _stringReplacementReturn;
+}
+
+export function notNullish<T>(s: T): s is NonNullable<T> {
+    return s != null;
 }
 
 export function noop() {}
