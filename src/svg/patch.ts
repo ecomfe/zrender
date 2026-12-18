@@ -153,6 +153,21 @@ function updateAttrsDiffAndUpdate<TVal>(
     }
     const checkHasOwnNew = dictNew && mayBeNotNullProto(dictNew);
     const checkHasOwnOld = dictOld && mayBeNotNullProto(dictOld);
+
+    // Removing should be before adding. Some properties are not independent. Consider the case
+    // that `styleOld.font` is specified and `styleNew.font` is not specified, but `styleNew.fontSize`
+    // is specified.
+    if (dictOld) {
+        // eslint-disable-next-line guard-for-in
+        for (const key in dictOld) {
+            const valOld = getVnodeDictVal(dictOld, key, checkHasOwnOld);
+            if (notNullish(valOld)
+                && (!dictNew || !notNullish(getVnodeDictVal(dictNew, key, checkHasOwnNew)))
+            ) {
+                doRemove(elm, key);
+            }
+        }
+    }
     if (dictNew) {
         assert(!hasOwn(dictNew, PROTO_KEY));
         // eslint-disable-next-line guard-for-in
@@ -162,17 +177,6 @@ function updateAttrsDiffAndUpdate<TVal>(
                 && (!dictOld || getVnodeDictVal(dictOld, key, checkHasOwnOld) !== valNew)
             ) {
                 doSet(elm, key, valNew);
-            }
-        }
-    }
-    if (dictOld) {
-        // eslint-disable-next-line guard-for-in
-        for (const key in dictOld) {
-            const valOld = getVnodeDictVal(dictOld, key, checkHasOwnOld);
-            if (notNullish(valOld)
-                && (!dictNew || !notNullish(getVnodeDictVal(dictNew, key, checkHasOwnNew)))
-            ) {
-                doRemove(elm, key);
             }
         }
     }

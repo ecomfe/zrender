@@ -273,12 +273,14 @@ export function encodeCSS(source: string): string {
 //  - Although end-tag injection is impossible through `style.cssText =` and `styleEl.textContent =`, and can be
 //    prevented via `encodeHTML` when composing `<div style="..."`, we handle these cases consistently for code
 //    simplicity.
-const encodeCSSRegex = /(\\*)([;{}@<>])/g;
-function encodeCSSReplacement(_: string, backslashes: string, ch: string): string {
-    return `${
-        !backslashes ? '\\'
-        : backslashes.length % 2 ? backslashes // odd `backslashes`
-        : backslashes + '\\' // even `backslashes`
-    }${ch.charCodeAt(0).toString(16)} `;
+const encodeCSSRegex = /[;{}@<>]/g;
+function encodeCSSReplacement(ch: string, offset: number, source: string): string {
+    // Do not use /(\\*)([;{}@<>])/g to avoid quadratic performance on case like `encodeCSS( '\\'.repeat(largeN) )`,
+    // and look-behind like /(?<!\\)(\\*)([;{}@<>])/g is not used for this issue due to compatibility considerations.
+    let backslashCount = 0;
+    for (let i = offset - 1; i >= 0 && source.charCodeAt(i) === 0x5C; i--) { // 0x5C is '\\'.
+        backslashCount++;
+    }
+    return `${backslashCount % 2 ? '' : '\\'}${ch.charCodeAt(0).toString(16)} `;
     // The trailing space is the CSS hexadecimal terminator.
 }
