@@ -253,12 +253,76 @@ describe('zrUtil', function() {
             [new Boolean(1), NaN],
 
         ])('Test %#: |%p|%p|', (rawVal: unknown, tarVal: number) => {
-
             expect(zrUtil.numericToNumber(rawVal)).toEqual(tarVal);
+        });
+    });
 
+    describe('normalizeCssArray', () => {
+        it.each([
+            [3, [3, 3, 3, 3]],
+            ['3456', [3456, 3456, 3456, 3456]],
+            [[3], [3, 3, 3, 3]],
+            [['3'], [3, 3, 3, 3]],
+            [[4, 2], [4, 2, 4, 2]],
+            [['4', '2'], [4, 2, 4, 2]],
+            [[4, 3, 2], [4, 3, 2, 3]],
+            [['4', '3', '2'], [4, 3, 2, 3]],
+            [[4, 3, 2, 1], [4, 3, 2, 1]],
+            [['4', '3', '2', '1'], [4, 3, 2, 1]]
+        ])('normalizeCssArray(%j)', (val, expected) => {
+            expect(zrUtil.normalizeCssArray(val as any)).toEqual(expected);
         });
 
+        it('should return a new array when out is not provided', () => {
+            const result = zrUtil.normalizeCssArray(3);
+            expect(result).toEqual([3, 3, 3, 3]);
+            expect(result).not.toBe(3);
+        });
 
+        it('should reuse the provided output array', () => {
+            const out: number[] = [];
+            const result = zrUtil.normalizeCssArray([4, 2], out);
+            expect(result).toBe(out);
+            expect(out).toEqual([4, 2, 4, 2]);
+        });
+
+        it('should overwrite existing output array elements', () => {
+            const out = [10, 20, 30, 40];
+            const result = zrUtil.normalizeCssArray([1, 2], out);
+            expect(result).toBe(out);
+            expect(out).toEqual([1, 2, 1, 2]);
+        });
+
+        it('should create a new output array if out is not an array', () => {
+            const result = zrUtil.normalizeCssArray(3, 4);
+            expect(result).toEqual([3, 3, 3, 3]);
+        });
+
+        it('should support using the input array as the output array', () => {
+            const val = [4, 2];
+            const result = zrUtil.normalizeCssArray(val, val);
+            expect(result).toBe(val);
+            expect(val).toEqual([4, 2, 4, 2]);
+        });
+
+        it('should support in-place normalization of a single-element array', () => {
+            const val = [3];
+            const result = zrUtil.normalizeCssArray(val, val);
+            expect(result).toBe(val);
+            expect(val).toEqual([3, 3, 3, 3]);
+        });
+
+        it('should support in-place normalization of a three-element array', () => {
+            const val = [4, 3, 2];
+            const result = zrUtil.normalizeCssArray(val, val);
+            expect(result).toBe(val);
+            expect(val).toEqual([4, 3, 2, 3]);
+        });
+
+        it('should handle an empty array', () => {
+            const result = zrUtil.normalizeCssArray([]);
+            expect(result).toEqual([NaN, NaN, NaN, NaN]);
+        });
     });
 
 });

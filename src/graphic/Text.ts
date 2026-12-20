@@ -1060,7 +1060,7 @@ function normalizeStyle(style: TextStylePropsPart) {
         // TODO Should not change the orignal value.
         const textPadding = style.padding;
         if (textPadding) {
-            style.padding = normalizeCssArray(style.padding);
+            style.padding = normalizeCssArray(textPadding, textPadding);
         }
     }
 }

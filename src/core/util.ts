@@ -707,8 +707,8 @@ export function eqNaN(value: any): boolean {
  * When recognizing a string as a number, this method endeavors to align with the common
  * behavior of `Number(input)`, `parseFloat(input)` and `+input`, since they are widely used.
  * Regarding some special cases:
- *   - 'Infinity'/'-Infinity': Both supports.
- *   - 'NaN'/'-NaN': Both supports.
+ *   - 'Infinity'/'-Infinity': All methods support them.
+ *   - 'NaN'/'-NaN': All methods support them.
  *   - scientific notation strings (e.g., '1e-3', '-1e5'): Both are recognized as numbers.
  *   - Non-decimal numeric strings prefixed by `0x`, `0b`, `0o`, (e.g., '0x1F', '-0b1', '-0o5'):
  *       - `parseFloat()` rejects them (return NaN).
@@ -750,7 +750,7 @@ export function numericToNumber(val: unknown): number {
         )
     ) ? valFloat : NaN;
 }
-const numericToNumberReg = /[xob]/i;
+const numericToNumberReg = /0[xob]/i;
 
 /**
  * If value1 is not null, then return value1, otherwise judget rest of values.
@@ -785,47 +785,46 @@ export function slice<T>(arr: ArrayLike<T>, ...args: SliceParams): T[] {
 }
 
 /**
- * Normalize css liked array configuration
+ * Normalize CSS <top, right, bottom, left> tuple.
  * e.g.
  *  3 => [3, 3, 3, 3]
  *  [3] => [3, 3, 3, 3]
  *  [4, 2] => [4, 2, 4, 2]
  *  [4, 3, 2] => [4, 3, 2, 3]
+ *
  * Numeric string (like '123') is also supported.
  *
- * Fill and return `out` if provided.
+ * This use case is supported: `stl.padding = normalizeCssArray(stl.padding, stl.padding);`,
+ * where an array is created if originally no array, otherwise, return the existing array.
  */
-export function normalizeCssArray(val: number | number[], out?: number[]): number[] {
+export function normalizeCssArray(
+    val: number | number[] | NullUndefined,
+    // Fill and return `out` if provided.
+    out?: number | number[] | NullUndefined
+): number[] {
     // NOTICE: `out === val` is allowed.
-    const isNum = isNumber(val);
-    const len = isNum ? 1 : (val as number[]).length;
-    if (!out && !isNum && (!len || len > 3)) {
-        // Do not create a new array. This is for case like:
-        // `stl.padding = normalizeCssArray(stl.padding);`
-        // PENDING:
-        //  A historically established behavior: empty array will be retruned directly.
-        return val as number[];
-    }
-    out = out || [];
+    const valIsArr = isArray(val);
+    const len = valIsArr ? val.length : 1;
+    out = isArray(out) ? out : [];
     if (len === 1) {
-        out[0] = out[1] = out[2] = out[3] = isNum ? val : (val as number[])[0];
+        out[0] = out[1] = out[2] = out[3] = numericToNumber(valIsArr ? val[0] : val);
     }
     else if (len === 2) {
         // vertical | horizontal
-        out[0] = out[2] = (val as number[])[0];
-        out[1] = out[3] = (val as number[])[1];
+        out[0] = out[2] = numericToNumber((val as number[])[0]);
+        out[1] = out[3] = numericToNumber((val as number[])[1]);
     }
     else if (len === 3) {
         // top | horizontal | bottom
-        out[0] = (val as number[])[0];
-        out[1] = out[3] = (val as number[])[1];
-        out[2] = (val as number[])[2];
+        out[0] = numericToNumber((val as number[])[0]);
+        out[1] = out[3] = numericToNumber((val as number[])[1]);
+        out[2] = numericToNumber((val as number[])[2]);
     }
     else {
-        out[0] = (val as number[])[0];
-        out[1] = (val as number[])[1];
-        out[2] = (val as number[])[2];
-        out[3] = (val as number[])[3];
+        out[0] = numericToNumber((val as number[])[0]);
+        out[1] = numericToNumber((val as number[])[1]);
+        out[2] = numericToNumber((val as number[])[2]);
+        out[3] = numericToNumber((val as number[])[3]);
     }
     return out;
 }
