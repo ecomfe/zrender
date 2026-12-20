@@ -147,4 +147,118 @@ describe('zrUtil', function() {
         });
 
     });
+
+    describe('numeric', function () {
+
+        it.each([
+            [123, 123],
+            ['123', 123],
+            [-123, -123],
+            ['555', 555],
+            ['555.6', 555.6],
+            ['0555.6', 555.6],
+            ['-555.6', -555.6],
+            [' 555 ', 555],
+            [' -555 ', -555],
+            [' \r \n 555 \t ', 555],
+            [' \r \n -555.6 \t ', -555.6],
+            [Infinity, Infinity],
+            [-Infinity, -Infinity],
+            ['Infinity', Infinity],
+            ['-Infinity', -Infinity],
+
+            [NaN, NaN],
+            [-NaN, NaN],
+            ['NaN', NaN],
+            ['-NaN', NaN],
+            [' NaN ', NaN],
+            [true, NaN],
+            [false, NaN],
+            [undefined, NaN],
+            [null, NaN],
+            [new Date(2012, 5, 12), NaN],
+            [[], NaN],
+            [{}, NaN],
+            [/1/, NaN],
+            [/0/, NaN],
+            ['555a', NaN],
+            ['- 555', NaN],
+            ['0. 5', NaN],
+            ['0 .5', NaN],
+
+            // Non-decial numeric strings.
+            [0x11, 17],
+            ['0x11', NaN],
+            ['0X11', NaN],
+            [-0x11, -17],
+            ['-0x11', NaN],
+            ['-0X11', NaN],
+            [0x251D, 9501],
+            ['0x251D', NaN],
+            ['-0x251D', NaN],
+            [0o11, 9],
+            ['0o11', NaN],
+            ['0O11', NaN],
+            [-0o11, -9],
+            ['-0o11', NaN],
+            ['-0O11', NaN],
+            // Legacy octal (Leading 0 (non-strict mode)).
+            ['011', 11],
+            [0b1, 1],
+            ['0b1', NaN],
+            ['0B1', NaN],
+            [-0b1, -1],
+            ['-0b1', NaN],
+            ['-0B1', NaN],
+            [1e3, 1000],
+            [-1e3, -1000],
+            ['1e3', 1000],
+            ['1E3', 1000],
+            ['-1E3', -1000],
+            [0, 0],
+            ['0', 0],
+            [-0, -0],
+            ['-0', -0],
+
+            // BigInt
+            [BigInt('11111111111111111111111111111'), 1.1111111111111112e+28],
+            [-BigInt('11111111111111111111111111111'), -1.1111111111111112e+28],
+            [BigInt(0), 0],
+            ['1'.repeat(200), 1.1111111111111111e+199],
+            ['-' + '1'.repeat(200), -1.1111111111111111e+199],
+
+            ['', NaN],
+            ['\n', NaN],
+            ['\n\r', NaN],
+            ['\t', NaN],
+            [String.fromCharCode(12288), NaN],
+            [function () {}, NaN],
+
+            // No error is thrown:
+            [Symbol(), NaN],
+            [{toString() { throw new Error('Unexpected'); }}, NaN],
+
+            // JS ToPrimitive (toString) is disallowed. (Consider parseFloat([123]) === 123).
+            [[], NaN],
+            [['123'], NaN],
+            [[123], NaN],
+            [[[[['123']]]], NaN],
+            [['123','9999'], NaN],
+            [{toString() { return 123; }}, NaN],
+
+            // Wrapper objects (of only number and string) are allowed for backward compatibility.
+            [new Number(123), 123],
+            [new String('123'), 123],
+            [new String('a'), NaN],
+            [new Boolean(1), NaN],
+
+        ])('Test %#: |%p|%p|', (rawVal: unknown, tarVal: number) => {
+
+            expect(zrUtil.numericToNumber(rawVal)).toEqual(tarVal);
+
+        });
+
+
+    });
+
 });

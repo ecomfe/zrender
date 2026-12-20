@@ -4,7 +4,7 @@ import { GradientObject } from '../graphic/Gradient';
 import { ImagePatternObject } from '../graphic/Pattern';
 import { platformApi } from './platform';
 
-// 用于处理merge时无法遍历Date等对象的问题
+
 const BUILTIN_OBJECT: Record<string, boolean> = reduce([
     'Function',
     'RegExp',
@@ -16,7 +16,7 @@ const BUILTIN_OBJECT: Record<string, boolean> = reduce([
     'Image',
     'Canvas'
 ], (obj, val) => {
-    obj['[object ' + val + ']'] = true;
+    obj[makeObjectToStringTag(val)] = true;
     return obj;
 }, createObject() as Record<string, boolean>);
 
@@ -31,9 +31,14 @@ const TYPED_ARRAY: Record<string, boolean> = reduce([
     'Float32',
     'Float64'
 ], (obj, val) => {
-    obj['[object ' + val + 'Array]'] = true;
+    obj[makeObjectToStringTag(val + 'Array')] = true;
     return obj;
 }, createObject() as Record<string, boolean>);
+
+const OBJ_TO_STR_TAG_NUMBER = makeObjectToStringTag('Number');
+const OBJ_TO_STR_TAG_STRING = makeObjectToStringTag('String');
+const OBJ_TO_STR_TAG_ARRAY = makeObjectToStringTag('Array');
+const OBJ_TO_STR_TAG_REG_EXP = makeObjectToStringTag('RegExp');
 
 const objectProto = Object.prototype;
 const objToString = objectProto.toString;
@@ -56,6 +61,10 @@ const nativeGetPrototypeOf = isFunction(__nativeGetPrototypeOf) ? __nativeGetPro
 let idStart = 0x0907;
 
 const MAX_SAFE_INTEGER = Math.pow(2, 53) - 1;
+
+function makeObjectToStringTag(typePascal: string): string {
+    return '[object ' + typePascal + ']'
+}
 
 /**
  * Generate unique id
@@ -132,7 +141,7 @@ export function clone<T extends any>(source: T): T {
     let result = source as any;
     const typeStr = <string>objToString.call(source);
 
-    if (typeStr === '[object Array]') {
+    if (typeStr === OBJ_TO_STR_TAG_ARRAY) {
         if (!isPrimitive(source)) {
             result = [] as any;
             for (let i = 0, len = (source as any[]).length; i < len; i++) {
@@ -610,7 +619,7 @@ export function isArray(value: any): value is any[] {
     if (Array.isArray) {
         return Array.isArray(value);
     }
-    return objToString.call(value) === '[object Array]';
+    return objToString.call(value) === OBJ_TO_STR_TAG_ARRAY;
 }
 
 export function isFunction(value: any): value is Function {
@@ -624,13 +633,21 @@ export function isString(value: any): value is string {
 }
 
 export function isStringSafe(value: any): value is string {
-    return objToString.call(value) === '[object String]';
+    return objToString.call(value) === OBJ_TO_STR_TAG_STRING;
 }
 
 export function isNumber(value: any): value is number {
     // Faster than `objToString.call` several times in chromium and webkit.
     // And `new Number()` is rarely used.
     return typeof value === 'number';
+}
+
+export function isBigInt(value: any): value is BigInt {
+    return typeof value === 'bigint';
+}
+
+export function isNumberSafe(value: any): value is number {
+    return objToString.call(value) === OBJ_TO_STR_TAG_NUMBER;
 }
 
 // Usage: `isObject(xxx)` or `isObject(SomeType)(xxx)`
@@ -666,7 +683,7 @@ export function isImagePatternObject(value: any): value is ImagePatternObject {
 }
 
 export function isRegExp(value: unknown): value is RegExp {
-    return objToString.call(value) === '[object RegExp]';
+    return objToString.call(value) === OBJ_TO_STR_TAG_REG_EXP;
 }
 
 /**
@@ -676,6 +693,64 @@ export function eqNaN(value: any): boolean {
     /* eslint-disable-next-line no-self-compare */
     return value !== value;
 }
+
+/**
+ * numeric:
+ *   typeof number except NaN, '-123', '123', '2e3', '-2e3', '011', BigInt, 'Infinity', Infinity,
+ *   and they rounded by white-spaces or line-terminal like ' -123 \n '
+ * not-numeric:
+ *   null, undefined, [], {}, true, false, 'NaN', NaN, '123ab',
+ *   empty string, string with only white-spaces or line-terminal,
+ *   0x12, '0x12', '-0x12', 012, '012', '-012', non-string, ...
+ * @test See /test/ut/spec/core/util.test.ts for more cases.
+ *
+ * When recognizing a string as a number, this method endeavors to align with the common
+ * behavior of `Number(input)`, `parseFloat(input)` and `+input`, since they are widely used.
+ * Regarding some special cases:
+ *   - 'Infinity'/'-Infinity': Both supports.
+ *   - 'NaN'/'-NaN': Both supports.
+ *   - scientific notation strings (e.g., '1e-3', '-1e5'): Both are recognized as numbers.
+ *   - Non-decimal numeric strings prefixed by `0x`, `0b`, `0o`, (e.g., '0x1F', '-0b1', '-0o5'):
+ *       - `parseFloat()` rejects them (return NaN).
+ *       - `Number()` and `+input` reject negative non-decimal numeric strings (return NaN).
+ *       - This method uniformly reject all non-decimal numeric strings (return NaN).
+ *   - Strings corresponding to legacy octal literals (e.g., '011', '-011'):
+ *       - `parseFloat()`, `Number()`, `+input` and this method recognize '011' as `11`
+ *         rather than `9`.
+ *   - BigInt:
+ *       - `+input` throws error, whereas `parseFloat()`, `Number()` and this method accept it.
+ *
+ * @return If not numeric, return NaN, otherwise return a number.
+ */
+export function numericToNumber(val: unknown): number {
+    if (isNumber(val)) { // A quick optimization for the most common case.
+        return val as number;
+    }
+    let isStr = isString(val);
+    if (!isStr
+        && (val == null
+            || (// A quick optimization: unlikely to occur.
+                !isNumberSafe(val)
+                && !(isStr = isStringSafe(val))
+                && !isBigInt(val)
+            )
+        )
+    ) {
+        // `parseFloat(Symbol)`, `parseFloat({toString() {throw new Error()}})` throw error.
+        // `parseFloat(['123'])` gets `123`.
+        return NaN;
+    }
+    const valFloat = parseFloat(val as string);
+    return (
+        valFloat === Number(val)
+        && (
+            valFloat !== 0
+            // Exclude '0x0', '0o0', '0b0'; unlikely to occur.
+            || !isStr || !numericToNumberReg.test(val as string)
+        )
+    ) ? valFloat : NaN;
+}
+const numericToNumberReg = /[xob]/i;
 
 /**
  * If value1 is not null, then return value1, otherwise judget rest of values.
@@ -716,6 +791,7 @@ export function slice<T>(arr: ArrayLike<T>, ...args: SliceParams): T[] {
  *  [3] => [3, 3, 3, 3]
  *  [4, 2] => [4, 2, 4, 2]
  *  [4, 3, 2] => [4, 3, 2, 3]
+ * Numeric string (like '123') is also supported.
  *
  * Fill and return `out` if provided.
  */
