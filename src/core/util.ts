@@ -1,4 +1,4 @@
-/* global Map */
+/* global Map, BigInt */
 import { Dictionary, ArrayLike, KeyOfDistributive, NullUndefined } from './types';
 import { GradientObject } from '../graphic/Gradient';
 import { ImagePatternObject } from '../graphic/Pattern';
@@ -63,7 +63,7 @@ let idStart = 0x0907;
 const MAX_SAFE_INTEGER = Math.pow(2, 53) - 1;
 
 function makeObjectToStringTag(typePascal: string): string {
-    return '[object ' + typePascal + ']'
+    return '[object ' + typePascal + ']';
 }
 
 /**

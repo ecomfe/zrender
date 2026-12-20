@@ -273,7 +273,8 @@ export function encodeCSS(source: string): string {
 //  - Although end-tag injection is impossible through `style.cssText =` and `styleEl.textContent =`, and can be
 //    prevented via `encodeHTML` when composing `<div style="..."`, we handle these cases consistently for code
 //    simplicity.
-const encodeCSSRegex = /[;{}@<>]/g;
+//  - Control characters, especially \r, \n, \0, may introduce incorrect parsing in some legacy clients.
+const encodeCSSRegex = /[;{}@<>\0-\x1f\x7f]/g;
 function encodeCSSReplacement(ch: string, offset: number, source: string): string {
     // Do not use /(\\*)([;{}@<>])/g to avoid quadratic performance on case like `encodeCSS( '\\'.repeat(largeN) )`,
     // and look-behind like /(?<!\\)(\\*)([;{}@<>])/g is not used for this issue due to compatibility considerations.

@@ -17,6 +17,7 @@ describe('zrDOM', function() {
                 ['a@b', 'a\\40 b'],
                 ['a<b>c', 'a\\3c b\\3e c'],
                 [';{}@<>', '\\3b \\7b \\7d \\40 \\3c \\3e '],
+                [';{}@<>\0\x01\x02\x0D\x0A\x10\x7f', '\\3b \\7b \\7d \\40 \\3c \\3e \\0 \\1 \\2 \\d \\a \\10 \\7f '],
                 // should escape all target characters in a CSS declaration
                 ['content: "a;b"; color: red;', 'content: "a\\3b b"\\3b  color: red\\3b ']
             ])('should escape %j', (input, expected) => {

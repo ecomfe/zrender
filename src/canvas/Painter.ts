@@ -65,7 +65,6 @@ function createRoot(width: number, height: number) {
     // domRoot.onselectstart = returnFalse; // Avoid page selected
     const stl = domRoot.style;
     // Use CSSOM API rather than `cssText` for safety, since width/height are user inputs.
-    stl.cssText = '';
     stl.position = 'relative';
     // IOS13 safari probably has a compositing bug (z order of the canvas and the consequent
     // dom does not act as expected) when some of the parent dom has
