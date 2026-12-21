@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Drag inside a shadow DOM</title>
+    <script src="../dist/zrender.js"></script>
+</head>
+<body>
+    <p>
+        zrender is initialized inside a shadow root. Press on the blue circle and
+        drag it around inside the canvas. Each pointer move should dispatch
+        exactly one <code>mousemove</code>, also while dragging (before the fix,
+        the global listener on <code>document</code> saw the retargeted shadow host
+        as <code>event.target</code> and dispatched every move a second time).
+    </p>
+    <div id="host"></div>
+    <pre id="log"></pre>
+    <script type="text/javascript">
+        var host = document.getElementById('host');
+        var root = host.attachShadow({mode: 'open'});
+        var main = document.createElement('div');
+        main.style.cssText = 'width:600px;height:400px;border:1px solid #ccc';
+        root.appendChild(main);
+
+        var zr = zrender.init(main);
+        zr.add(new zrender.Circle({
+            shape: {cx: 150, cy: 150, r: 50},
+            style: {fill: 'blue'},
+            draggable: true
+        }));
+
+        var nativeMoves = 0;
+        var zrMoves = 0;
+        var log = document.getElementById('log');
+        function update() {
+            log.textContent = 'native pointer moves: ' + nativeMoves
+                + '\nzr mousemove events: ' + zrMoves
+                + (zrMoves > nativeMoves ? '\nFAIL: mousemove dispatched more than once per move' : '\nOK');
+        }
+        main.addEventListener('mousemove', function () {
+            nativeMoves++;
+            update();
+        });
+        zr.on('mousemove', function () {
+            zrMoves++;
+            update();
+        });
+        update();
+    </script>
+</body>
+</html>

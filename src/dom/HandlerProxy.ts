@@ -499,7 +499,12 @@ function mountGlobalDOMEventListeners(instance: HandlerDomProxy, scope: DOMHandl
             // PENDING: if there is performance issue in some devices,
             // we probably can not use `useCapture` and change a easier
             // to judes whether local (mark).
-            if (!isLocalEl(instance, event.target as Node)) {
+            // When zr is inside a shadow DOM, `event.target` seen by this listener
+            // on `document` is retargeted to the shadow host, which would make a
+            // local event look global and be dispatched twice. `composedPath()[0]`
+            // is the real target (or the host, if the shadow root is closed).
+            const target = (event.composedPath && event.composedPath()[0]) || event.target;
+            if (!isLocalEl(instance, target as Node)) {
                 event = normalizeGlobalEvent(instance, event);
                 scope.domHandlers[nativeEventName].call(instance, event);
             }
