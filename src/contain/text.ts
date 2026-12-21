@@ -21,6 +21,10 @@ export interface FontMeasureInfo {
     stWideCharWidth: number;
     // Default asc char width
     asciiCharWidth: number;
+    // Widths of numeric-like chars and kerning adjustment of their adjacent pairs.
+    // Key: one char / two chars. Init lazily. See `measureNumericLikeWidth`.
+    numericCharWidth?: Record<string, number>;
+    numericPairKerning?: Record<string, number>;
 }
 
 export function ensureFontMeasureInfo(font: string): FontMeasureInfo {
@@ -94,12 +98,72 @@ export function measureCharWidth(fontMeasureInfo: FontMeasureInfo, charCode: num
         : fontMeasureInfo.stWideCharWidth;
 }
 
+/**
+ * Numeric-like text: digits, spaces and common numeric/time punctuation
+ * (e.g. axis labels `12:34:56`, values `1,234.5`, `-12%`, `2026/12/11`).
+ */
+const NUMERIC_LIKE_TEXT_REG = /^[0-9\s:.,+\-%\/]+$/;
+
 export function measureWidth(fontMeasureInfo: FontMeasureInfo, text: string): number {
     const strWidthCache = fontMeasureInfo.strWidthCache;
     let width = strWidthCache.get(text);
     if (width == null) {
-        width = platformApi.measureText(text, fontMeasureInfo.font).width;
+        width = measureNumericLikeWidth(fontMeasureInfo, text);
+        if (width == null) {
+            width = platformApi.measureText(text, fontMeasureInfo.font).width;
+        }
         strWidthCache.put(text, width);
+    }
+    return width;
+}
+
+/**
+ * Measure numeric-like text by composing cached per-char widths and pair kernings
+ * instead of calling `platformApi.measureText` with the whole string.
+ *
+ * Why: realtime charts (e.g. a sliding time axis updated every few seconds)
+ * keep producing never-seen-before label strings such as `12:34:56`.
+ * In Chromium, every distinct string passed to `CanvasRenderingContext2D#measureText`
+ * creates text shaping cache entries (FrameShapeCache / PlainTextNode / ShapeResult)
+ * on the Oilpan heap. The churn of these entries fragments the heap and the
+ * committed memory keeps growing for long-running pages (about 20MB/hour in
+ * a dashboard refreshed every 3 seconds), and is only released on page reload.
+ *
+ * Only single chars and adjacent char pairs of the numeric-like charset reach
+ * the native measurer, so the set of measured strings is bounded.
+ * Fonts kern pairwise, so `sum(width(c)) + sum(width(ab) - width(a) - width(b))`
+ * equals the whole-string measurement.
+ *
+ * Note: `asciiWidthMap` is not used, since it may be absent when building it
+ * was too slow (see `tryCreateASCIIWidthMap`).
+ *
+ * @return null if not applicable (non numeric-like text).
+ */
+function measureNumericLikeWidth(fontMeasureInfo: FontMeasureInfo, text: string): number | null {
+    if (text.length < 2 || !NUMERIC_LIKE_TEXT_REG.test(text)) {
+        return null;
+    }
+    const font = fontMeasureInfo.font;
+    const charWidth = fontMeasureInfo.numericCharWidth || (fontMeasureInfo.numericCharWidth = {});
+    const pairKerning = fontMeasureInfo.numericPairKerning || (fontMeasureInfo.numericPairKerning = {});
+    let width = 0;
+    let prevCharW = 0;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text.charAt(i);
+        let charW = charWidth[ch];
+        if (charW == null) {
+            charW = charWidth[ch] = platformApi.measureText(ch, font).width;
+        }
+        width += charW;
+        if (i > 0) {
+            const pair = text.charAt(i - 1) + ch;
+            let kerning = pairKerning[pair];
+            if (kerning == null) {
+                kerning = pairKerning[pair] = platformApi.measureText(pair, font).width - prevCharW - charW;
+            }
+            width += kerning;
+        }
+        prevCharW = charW;
     }
     return width;
 }
