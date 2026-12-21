@@ -5,12 +5,16 @@ import Path from '../graphic/Path';
 import SVGPathRebuilder from './SVGPathRebuilder';
 import PathProxy from '../core/PathProxy';
 import { getPathPrecision, getSRTTransformString } from './helper';
-import { createObject, each, extend, filter, isNumber, isString, keys, notProtoKey } from '../core/util';
+import {
+    createHashMap,
+    createObject, each, extend, isNumber, isString, keys, notProtoKey, stringReplace
+} from '../core/util';
 import Animator from '../animation/Animator';
 import CompoundPath from '../graphic/CompoundPath';
 import { AnimationEasing } from '../animation/easing';
 import { createCubicEasingFunc } from '../animation/cubicEasing';
 import { getClassId } from './cssClassId';
+import { NullUndefined } from '../core/types';
 
 export const EASING_MAP: Record<string, string> = {
     // From https://easings.net/
@@ -60,13 +64,17 @@ function setTransformOrigin(target: Record<string, string>, transform: Transform
     }
 }
 
-export const ANIMATE_STYLE_MAP: Record<string, string> = {
+const ANIMATE_STYLE_MAP = createHashMap<string, string>({
     fill: 'fill',
     opacity: 'opacity',
     lineWidth: 'stroke-width',
     lineDashOffset: 'stroke-dashoffset'
     // TODO shadow is not supported.
-};
+});
+
+function animationToCSSAttrName(propName: string): string | NullUndefined {
+    return ANIMATE_STYLE_MAP.get(propName);
+}
 
 type CssKF = Record<string, any>;
 
@@ -82,7 +90,7 @@ function createCompoundPathCSSAnimation(
     scope: BrushScope
 ) {
     const paths = el.shape.paths;
-    const composedAnim: Record<string, CssKF> = {};
+    const composedAnim: Record<string, CssKF> = createObject();
     let cssAnimationCfg: string;
     let cssAnimationName: string;
     each(paths, path => {
@@ -124,13 +132,13 @@ function createCompoundPathCSSAnimation(
     // Reduce the size.
     attrs.d = false;
     const animationName = addAnimation(composedAnim, scope);
-    return cssAnimationCfg.replace(cssAnimationName, animationName);
+    return stringReplace(cssAnimationCfg, cssAnimationName, animationName);
 }
 
 /**
  * CAVEAT: If user-provided easing functions were to be supported, users should
  * be warned about the security risks.
- * @see ZR_SVG_INJECTION_RISK .
+ * @see ZR_SECURITY_INJECTION .
  */
 function getEasingFunc(easing: AnimationEasing) {
     return (isString(easing) && notProtoKey(easing))
@@ -193,17 +201,16 @@ export function createCSSAnimation(
     function createSingleCSSAnimation(groupAnimator: [string, Animator<any>[]]) {
         const animators = groupAnimator[1];
         const len = animators.length;
-        const transformKfs: Record<string, CssKF> = {};
-        const shapeKfs: Record<string, CssKF> = {};
-
-        const finalKfs: Record<string, CssKF> = {};
+        const transformKfs: Record<string, CssKF> = createObject();
+        const shapeKfs: Record<string, CssKF> = createObject();
+        const finalKfs: Record<string, CssKF> = createObject();
 
         const animationTimingFunctionAttrName = 'animation-timing-function';
 
         function saveAnimatorTrackToCssKfs(
             animator: Animator<any>,
             cssKfs: Record<string, CssKF>,
-            toCssAttrName?: (propName: string) => string
+            toCssAttrName?: boolean
         ) {
             const tracks = animator.getTracks();
             const maxTime = animator.getMaxTime();
@@ -212,8 +219,8 @@ export function createCSSAnimation(
                 if (track.needsAnimate()) {
                     const kfs = track.keyframes;
                     let attrName = track.propName;
-                    toCssAttrName && (attrName = toCssAttrName(attrName));
-                    if (attrName) {
+                    toCssAttrName && (attrName = animationToCSSAttrName(attrName));
+                    if (attrName && notProtoKey(attrName)) {
                         for (let i = 0; i < kfs.length; i++) {
                             const kf = kfs[i];
                             const percent = Math.round(kf.time / maxTime * 100) + '%';
@@ -222,7 +229,7 @@ export function createCSSAnimation(
 
                             // TODO gradient
                             if (isString(rawValue) || isNumber(rawValue)) {
-                                cssKfs[percent] = cssKfs[percent] || {};
+                                cssKfs[percent] = cssKfs[percent] || createObject();
                                 cssKfs[percent][attrName] = kf.rawValue;
 
                                 if (kfEasing) {
@@ -257,9 +264,8 @@ export function createCSSAnimation(
             extend(transform, transformKfs[percent]);
             const str = getSRTTransformString(transform);
             const timingFunction = transformKfs[percent][animationTimingFunctionAttrName];
-            finalKfs[percent] = str ? {
-                transform: str
-            } : {};
+            finalKfs[percent] = createObject();
+            str && (finalKfs[percent].transform = str);
             // TODO set transform origin in element?
             setTransformOrigin(finalKfs[percent], transform);
 
@@ -275,7 +281,7 @@ export function createCSSAnimation(
         const shapeKfsPercents = keys(shapeKfs);
         for (let idx = 0; idx < shapeKfsPercents.length; idx++) {
             const percent = shapeKfsPercents[idx];
-            finalKfs[percent] = finalKfs[percent] || {};
+            finalKfs[percent] = finalKfs[percent] || createObject();
 
             const isFirst = !path;
             const timingFunction = shapeKfs[percent][animationTimingFunctionAttrName];
@@ -308,11 +314,8 @@ export function createCSSAnimation(
         if (!onlyShape) {
             for (let i = 0; i < len; i++) {
                 const animator = animators[i];
-                const targetProp = animator.targetName;
-                if (targetProp === 'style') {
-                    saveAnimatorTrackToCssKfs(
-                        animator, finalKfs, (propName) => ANIMATE_STYLE_MAP[propName]
-                    );
+                if (animator.targetName === 'style') {
+                    saveAnimatorTrackToCssKfs(animator, finalKfs, true);
                 }
             }
         }
@@ -341,11 +344,11 @@ export function createCSSAnimation(
             attrs[transformOriginKey] = transformOrigin;
         }
 
-        if (filter(
-            percents, function (percent) {
-                return keys(finalKfs[percent]).length > 0;
-            }
-        ).length) {
+        let hasNonEmptyFinalKfs;
+        for (let idx = 0; !hasNonEmptyFinalKfs && idx < percents.length; idx++) {
+            hasNonEmptyFinalKfs = keys(finalKfs[percents[idx]]).length > 0;
+        }
+        if (hasNonEmptyFinalKfs) {
             const animationName = addAnimation(finalKfs, scope);
             // for (const attrName in finalKfs[percents[0]]) {
             //     // Remove the attrs in the element because it will be set by animation.

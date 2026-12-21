@@ -17,13 +17,13 @@ import {
     vNodeToString,
     SVGVNodeAttrs,
     SVGVNode,
-    getCssString,
+    composeEmbeddedCSSLiteral,
     BrushScope,
     createBrushScope,
     createSVGVNode
 } from './core';
 import { normalizeColor, encodeBase64, isGradient, isPattern } from './helper';
-import { extend, keys, logError, map, noop, retrieve2 } from '../core/util';
+import { createObject, extend, keys, logError, map, noop, retrieve2 } from '../core/util';
 import Path from '../graphic/Path';
 import patch, { updateAttrs } from './patch';
 import { getSize } from '../canvas/helper';
@@ -70,6 +70,7 @@ class SVGPainter implements PainterBase {
 
         this.root = root;
         // A unique id for generating svg ids.
+        // CAUTION: It is used as hash key and CSS class name prefix, so it must not be user-provided.
         this._id = 'zr' + svgId++;
 
         this._oldVNode = createSVGVNode(opts.width, opts.height);
@@ -112,8 +113,12 @@ class SVGPainter implements PainterBase {
             const vnode = this.renderToVNode({
                 willUpdate: true
             });
-            // Disable user selection.
-            vnode.attrs.style = 'position:absolute;left:0;top:0;user-select:none';
+            vnode.stl = {
+                'position': 'absolute',
+                'left': '0',
+                'top': '0',
+                'user-select': 'none', // Disable user selection.
+            };
             patch(this._oldVNode, vnode);
             this._oldVNode = vnode;
         }
@@ -124,20 +129,32 @@ class SVGPainter implements PainterBase {
     }
 
     /**
-     * @tutorial [ZR_SVG_INJECTION_RISK]:
-     *  CAVEAT: zrender does not escape or sanitize tag name, attribute key and style text.
-     *  For security reasons, they must come from trusted source. User customization should
-     *  generally not be supported.
-     *  Attribute values can come from user input, since it will be processed by `encodeHTML`.
+     * @tutorial [ZR_SECURITY_INJECTION]:
+     *  CAVEAT: For security reasons, all tag names, attribute keys, CSS class names, CSS property names
+     *  must ORIGINATE FROM THIS CODEBASE, and any user customization is prohibited.
+     *  Currently, zrender does not escape and sanitize tag names (where character references are
+     *  intrinctly disallowed), and does not sanitize attribute keys, CSS class names and CSS properties.
+     *  Attribute values and CSS style property values can come from user inputs, and they must be properly
+     *  escaped immediately before composing an HTML literal or an SVG literal. This should be particularly
+     *  cautious when using `el.innerHTML =`, `style.cssText =` or an SVG string literal composing (via
+     *  `renderToString`).
+     *  In general, DOM and CSSOM property-level APIs are preferable for better value validation and
+     *  mitigating CSS exfiltration. Otherwise, in DOM-less env, utilities such as `encodeHTML`,
+     *  `encodeCSS`, etc., should be used when composing the code snippets.
      *  @see vNodeToString
-     *  @see getCssString
+     *  @see composeEmbeddedCSSLiteral
+     *
+     * NOTICE:
+     *  This method should be able to run in DOM-less environments.
      */
     renderToVNode(opts?: {
         animation?: boolean,
         willUpdate?: boolean,
         compress?: boolean,
         useViewBox?: boolean,
-        emphasis?: boolean
+        emphasis?: boolean,
+        // `true` indicates vnodes are used for composing a SVG literal.
+        svgLiteral?: boolean,
     }) {
 
         opts = opts || {};
@@ -160,20 +177,23 @@ class SVGPainter implements PainterBase {
 
         // Ignore the root g if wan't the output to be more tight.
         const mainVNode = !opts.compress
-            ? (this._mainVNode = createVNode('g', 'main', {}, [])) : null;
+            ? (this._mainVNode = createVNode('g', 'main', null, [])) : null;
         this._paintList(list, scope, mainVNode ? mainVNode.children : children);
         mainVNode && children.push(mainVNode);
 
-        const defs = map(keys(scope.defs), (id) => scope.defs[id]);
+        const defs = map(keys(scope.defs), function (id) {
+            return scope.defs[id];
+        });
         if (defs.length) {
-            children.push(createVNode('defs', 'defs', {}, defs));
+            children.push(createVNode('defs', 'defs', null, defs));
         }
 
         if (opts.animation) {
-            const animationCssStr = getCssString(scope.cssNodes, scope.cssAnims, { newline: true });
+            const animationCssStr = composeEmbeddedCSSLiteral(scope.cssNodes, scope.cssAnims, {
+                newline: true, svgLiteral: opts.svgLiteral
+            });
             if (animationCssStr) {
-                const styleNode = createVNode('style', 'stl', {}, [], animationCssStr);
-                children.push(styleNode);
+                children.push(createVNode('style', 'stl', null, [], animationCssStr));
             }
         }
 
@@ -203,7 +223,8 @@ class SVGPainter implements PainterBase {
             emphasis: retrieve2(opts.cssEmphasis, true),
             willUpdate: false,
             compress: true,
-            useViewBox: retrieve2(opts.useViewBox, true)
+            useViewBox: retrieve2(opts.useViewBox, true),
+            svgLiteral: true,
         }), { newline: true });
     }
 
@@ -246,7 +267,7 @@ class SVGPainter implements PainterBase {
                 }
                 // Pop clip path group for clipPaths not match the previous.
                 for (let i = lca + 1; i < len; i++) {
-                    const groupAttrs: SVGVNodeAttrs = {};
+                    const groupAttrs: SVGVNodeAttrs = createObject();
                     setClipPath(
                         clipPaths[i],
                         groupAttrs,
