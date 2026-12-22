@@ -262,6 +262,60 @@ async function visualOnlyRegression(root) {
     }
 }
 
+async function inputRegression(root) {
+    const zr = zrender.init(root, {devicePixelRatio: 1});
+    const node = document.createElement('button');
+    node.textContent = 'Action';
+    node.style.cssText = 'width:100px;height:40px;background:red;border:0;padding:0';
+    const text = new zrender.Text({x: 40, y: 40, style: {html: node, width: 100, height: 40}});
+    const cover = new zrender.Rect({z: 1, shape: {x: 40, y: 40, width: 50, height: 40}, style: {fill: 'blue'}});
+    let domClicks = 0;
+    let shapeClicks = 0;
+    node.onclick = () => domClicks++;
+    cover.on('click', () => shapeClicks++);
+    const click = x => {
+        const bounds = root.getBoundingClientRect();
+        for (const type of ['mousedown', 'mouseup', 'click']) {
+            node.dispatchEvent(new MouseEvent(type, {
+                bubbles: true, cancelable: true, detail: 1, clientX: bounds.left + x, clientY: bounds.top + 60
+            }));
+        }
+    };
+    try {
+        zr.add(text);
+        zr.add(cover);
+        check(await zr.whenHTMLTextReady(), 'occluded HTML input ready');
+        click(60);
+        check(domClicks === 0 && shapeClicks === 1, 'covered HTML input reaches only the foreground shape');
+        click(110);
+        check(domClicks === 1 && shapeClicks === 1, 'uncovered part of the same DOM control remains interactive');
+        node.click();
+        check(domClicks === 2, 'coordinate-free native activation is preserved');
+        zr.remove(cover);
+        zr.flush();
+        click(60);
+        check(domClicks === 3 && shapeClicks === 1, 'removing the foreground restores native input');
+        zr.clear();
+
+        const live = document.createElement('div');
+        live.style.cssText = 'width:40px;height:30px;background:red';
+        const leaf = new zrender.HTMLText({x: 40, y: 40, style: {html: live, width: 40, height: 30}});
+        zr.add(leaf);
+        check(await zr.whenHTMLTextReady(), 'direct HTMLText ready');
+        leaf.ensureState('emphasis').hoverLayer = true;
+        leaf.useState('emphasis');
+        zr.flush();
+        live.style.background = 'blue';
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const ready = await zr.whenHTMLTextReady();
+        const pixel = live.closest('canvas').getContext('2d').getImageData(50, 50, 1, 1).data;
+        check(ready && pixel[2] === 255 && pixel[0] === 0, 'direct HTMLText stays live in a requested hover layer');
+    }
+    finally {
+        zr.dispose();
+    }
+}
+
 async function liveRegression(root) {
     const zr = zrender.init(root, {devicePixelRatio: 1});
     const node = document.createElement('button');

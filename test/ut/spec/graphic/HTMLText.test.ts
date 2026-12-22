@@ -126,6 +126,101 @@ describe('HTMLText', () => {
         expect(node.parentNode).toBe(owner);
     });
 
+    it('routes covered DOM input to the foreground and restores native input when exposed', () => {
+        manager.draw(ctx, el);
+        const foreground = new TSpan({style: {text: 'cover'}});
+        const findHover = jest.fn(() => ({topTarget: foreground}));
+        const dispatchNativeEvent = jest.fn(() => true);
+        el.__zr = {
+            painter: {getViewportRoot: () => canvas},
+            handler: {findHover, proxy: {dispatchNativeEvent}}
+        } as any;
+        const click = jest.fn();
+        node.addEventListener('click', click);
+        const input = () => new MouseEvent('click', {
+            bubbles: true, cancelable: true, detail: 1, clientX: 40, clientY: 20
+        });
+        const covered = input();
+        node.dispatchEvent(covered);
+        expect(click).not.toHaveBeenCalled();
+        expect(covered.defaultPrevented).toBe(true);
+        expect(findHover).toHaveBeenCalledWith(40, 20);
+        expect(dispatchNativeEvent).toHaveBeenCalledTimes(1);
+        expect(dispatchNativeEvent).toHaveBeenCalledWith(covered);
+
+        findHover.mockReturnValue({topTarget: el});
+        const exposed = input();
+        node.dispatchEvent(exposed);
+        expect(click).toHaveBeenCalledTimes(1);
+        expect(exposed.defaultPrevented).toBe(false);
+        expect(dispatchNativeEvent).toHaveBeenCalledTimes(1);
+
+        // Keyboard/programmatic activation has no pointer coordinates to test.
+        node.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+        expect(click).toHaveBeenCalledTimes(2);
+        expect(findHover).toHaveBeenCalledTimes(2);
+    });
+
+    it('blocks covered pointer handlers without suppressing compatibility mouse events', () => {
+        manager.draw(ctx, el);
+        const dispatchNativeEvent = jest.fn(() => false);
+        el.__zr = {
+            painter: {getViewportRoot: () => canvas},
+            handler: {findHover: () => ({topTarget: new TSpan()}), proxy: {dispatchNativeEvent}}
+        } as any;
+        const down = jest.fn();
+        node.addEventListener('pointerdown', down);
+        const event = new MouseEvent('pointerdown', {bubbles: true, cancelable: true, clientX: 40, clientY: 20});
+        node.dispatchEvent(event);
+        expect(down).not.toHaveBeenCalled();
+        expect(event.defaultPrevented).toBe(false);
+        expect(dispatchNativeEvent).toHaveBeenCalledWith(event);
+    });
+
+    it('preserves page scrolling while routing wheel input away from a covered control', () => {
+        manager.draw(ctx, el);
+        const dispatchNativeEvent = jest.fn(() => true);
+        el.__zr = {
+            painter: {getViewportRoot: () => canvas},
+            handler: {findHover: () => ({topTarget: new TSpan()}), proxy: {dispatchNativeEvent}}
+        } as any;
+        const wheel = jest.fn();
+        node.addEventListener('wheel', wheel);
+        const event = new WheelEvent('wheel', {bubbles: true, cancelable: true, clientX: 40, clientY: 20, deltaY: 10});
+        node.dispatchEvent(event);
+        expect(wheel).not.toHaveBeenCalled();
+        expect(dispatchNativeEvent).toHaveBeenCalledWith(event);
+        expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('lets a native touch gesture finish when a foreground appears after touchstart', () => {
+        manager.draw(ctx, el);
+        const findHover = jest.fn(() => ({topTarget: el as TSpan}));
+        const dispatchNativeEvent = jest.fn(() => true);
+        el.__zr = {
+            painter: {getViewportRoot: () => canvas},
+            handler: {findHover, proxy: {dispatchNativeEvent}}
+        } as any;
+        const input = jest.fn();
+        ['touchstart', 'touchmove', 'touchend'].forEach(type => node.addEventListener(type, input));
+        const touch = (type: string) => {
+            const event = new Event(type, {bubbles: true, cancelable: true});
+            const touches = [{identifier: 1, clientX: 40, clientY: 20}];
+            Object.defineProperty(event, 'changedTouches', {value: touches});
+            Object.defineProperty(event, 'targetTouches', {value: type === 'touchend' ? [] : touches});
+            node.dispatchEvent(event);
+        };
+        touch('touchstart');
+        findHover.mockReturnValue({topTarget: new TSpan()});
+        touch('touchmove');
+        touch('touchend');
+        expect(input).toHaveBeenCalledTimes(3);
+        expect(dispatchNativeEvent).not.toHaveBeenCalled();
+        touch('touchstart');
+        expect(input).toHaveBeenCalledTimes(3);
+        expect(dispatchNativeEvent).toHaveBeenCalledTimes(1);
+    });
+
     it('returns false on a timeout but allows subsequent painted frames', async () => {
         jest.useFakeTimers();
         manager.draw(ctx, el);

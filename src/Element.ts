@@ -2156,7 +2156,7 @@ function shouldUseHoverLayer(
 }
 
 function isTextRelatedEl(el: Element<ElementProps>): boolean {
-    return el.type === 'text' || el.type === 'tspan';
+    return el.type === 'text' || el.type === 'tspan' || el.type === 'html-text';
 }
 
 

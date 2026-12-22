@@ -5,6 +5,15 @@ import { REDRAW_BIT } from '../graphic/constants';
 import HTMLText from '../graphic/HTMLText';
 import Displayable from '../graphic/Displayable';
 import IncrementalDisplayable from '../graphic/IncrementalDisplayable';
+import WeakMap from '../core/WeakMap';
+import { normalizeEvent } from '../core/event';
+import { ZRRawEvent } from '../core/types';
+
+const inputEvents = [
+    'click', 'dblclick', 'contextmenu', 'mousedown', 'mouseup', 'mousemove', 'mouseover', 'mouseenter',
+    'pointerdown', 'pointerup', 'pointermove', 'pointerover', 'pointerenter',
+    'touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel', 'mousewheel', 'dragstart'
+];
 
 interface Tile {
     image: HTMLCanvasElement
@@ -81,8 +90,105 @@ export default class HTMLTextManager {
     private _layers: HTMLCanvasElement[] = [];
     private _owned: HTMLCanvasElement[] = [];
     private _waiters: ((success: boolean) => void)[] = [];
+    private _targets = new WeakMap<Node, HTMLText>();
+    private _nativeTouches: {[id: number]: HTMLText} = {};
 
     constructor(private _interactive = true) {}
+
+    private _onInput = (event: Event) => {
+        // Keyboard/programmatic clicks have no pointer position. Keep their native behavior.
+        if (event.type === 'click' && !(event as MouseEvent).detail) {
+            return;
+        }
+        let target = event.target as Node;
+        let el: HTMLText;
+        while (target && target !== event.currentTarget) {
+            const pointerId = (event as PointerEvent).pointerId;
+            const element = target as Element;
+            if (pointerId != null && element.hasPointerCapture && element.hasPointerCapture(pointerId)) {
+                return;
+            }
+            el = this._targets.get(target);
+            if (el) {
+                break;
+            }
+            target = target.parentNode;
+        }
+        const zr = el && el.__zr;
+        const proxy = zr && zr.handler && zr.handler.proxy;
+        if (!proxy || !proxy.dispatchNativeEvent) {
+            return;
+        }
+        const touches = (event as TouchEvent).changedTouches;
+        if (touches && event.type !== 'touchstart') {
+            let active = false;
+            for (let i = 0; i < touches.length; i++) {
+                const id = touches[i].identifier;
+                active = active || this._nativeTouches[id] === el;
+                if (event.type === 'touchend' || event.type === 'touchcancel') {
+                    delete this._nativeTouches[id];
+                }
+            }
+            if (active) {
+                return;
+            }
+        }
+        const normalized = normalizeEvent(zr.painter.getViewportRoot(), event as ZRRawEvent, true);
+        const top = zr.handler.findHover(normalized.zrX, normalized.zrY).topTarget;
+        let covered = !!top;
+        // A retained HTML leaf can be hit through its incremental batch.
+        let batch: IncrementalDisplayable;
+        for (let owner: Displayable = el; owner;
+            owner = (owner.__hostTarget || owner.parent) as unknown as Displayable) {
+            if (top === owner) {
+                covered = false;
+                break;
+            }
+            if (owner instanceof IncrementalDisplayable) {
+                batch = owner;
+            }
+        }
+        if (batch) {
+            // A label may extend beyond its batch's geometry-only hit bounds.
+            const list = zr.storage.getDisplayList();
+            if (list.indexOf(top) < list.indexOf(batch)) {
+                covered = false;
+            }
+        }
+        if (!covered) {
+            if (event.type === 'touchstart') {
+                for (let i = 0; i < touches.length; i++) {
+                    this._nativeTouches[touches[i].identifier] = el;
+                }
+            }
+            return;
+        }
+        // Later Canvas shapes cover pixels without removing native DOM hit regions.
+        // Stop the hidden control before target listeners/default actions run, and
+        // send the same input through the ordinary chart event pipeline exactly once.
+        event.stopImmediatePropagation();
+        const dispatched = proxy.dispatchNativeEvent(normalized);
+        const type = event.type;
+        if (type === 'dragstart' || dispatched && (type === 'click' || type === 'dblclick'
+            || type === 'contextmenu' || type === 'mousedown' || type === 'pointerdown')) {
+            event.preventDefault();
+        }
+        // Keep wheel/touch scrolling defaults unless chart handlers cancel them.
+        // Unhandled pointerdown must still produce the proxy's compatibility mousedown.
+    };
+
+    private _listenInput(canvas: HTMLCanvasElement, add: boolean) {
+        if (this._interactive) {
+            for (let i = 0; i < inputEvents.length; i++) {
+                if (add) {
+                    canvas.addEventListener(inputEvents[i], this._onInput, true);
+                }
+                else {
+                    canvas.removeEventListener(inputEvents[i], this._onInput, true);
+                }
+            }
+        }
+    }
 
     private _onPaint = (event: Event) => {
         const changed: HTMLElement[] = (event as any).changedElements;
@@ -171,6 +277,12 @@ export default class HTMLTextManager {
         if (item.node.parentNode === item.box) {
             item.box.removeChild(item.node);
         }
+        this._targets.delete(item.box);
+        for (const id in this._nativeTouches) {
+            if (this._nativeTouches[id] === item.el) {
+                delete this._nativeTouches[id];
+            }
+        }
         delete this._entries[item.el.id];
     }
 
@@ -215,6 +327,7 @@ export default class HTMLTextManager {
             const layer = this._layers[i];
             if (used.indexOf(layer) < 0) {
                 layer.removeEventListener('paint', this._onPaint);
+                this._listenInput(layer, false);
                 const pending = this._pending.indexOf(layer);
                 if (pending >= 0) {
                     this._pending.splice(pending, 1);
@@ -387,6 +500,7 @@ export default class HTMLTextManager {
                     return false;
                 }
                 canvas.addEventListener('paint', this._onPaint);
+                this._listenInput(canvas, true);
                 this._layers.push(canvas);
             }
         }
@@ -420,6 +534,7 @@ export default class HTMLTextManager {
             }
             box.appendChild(node);
             item = this._entries[el.id] = {el, canvas, box, node, ready: false, painted: false, failed: false};
+            this._targets.set(box, el);
             this._awaitingPaint++;
             canvas.appendChild(box);
         }

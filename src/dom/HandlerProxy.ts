@@ -604,6 +604,16 @@ export default class HandlerDomProxy extends Eventful {
         this.dom.style && (this.dom.style.cursor = cursorStyle || 'default');
     }
 
+    /** Route input intercepted from an occluded HTML-in-Canvas descendant. */
+    dispatchNativeEvent(event: ZRRawEvent): boolean {
+        const listener = this._localHandlerScope.mounted[event.type];
+        if (listener) {
+            listener(event);
+            return true;
+        }
+        return false;
+    }
+
     /**
      * See [DRAG_OUTSIDE] in `Handler.js`.
      * @implement
@@ -631,4 +641,5 @@ export interface HandlerProxyInterface extends Eventful {
     handler: Handler
     dispose: () => void
     setCursor: (cursorStyle?: string) => void
+    dispatchNativeEvent?: (event: ZRRawEvent) => boolean
 }
