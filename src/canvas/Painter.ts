@@ -1332,20 +1332,40 @@ export default class CanvasPainter implements PainterBase {
             });
         }
         else {
-            // PENDING, echarts-gl and incremental rendering.
-            const scope: BrushScope = {
-                inHover: false,
-                viewWidth: this._width,
-                viewHeight: this._height,
-                dpr,
-                beforeBrushParam: {dpr},
-            };
+            // PENDING, incremental rendering.
+            const viewWidth = this._width;
+            const viewHeight = this._height;
             const displayList = this.storage.getDisplayList(true);
-            for (let i = 0, len = displayList.length; i < len; i++) {
-                const el = displayList[i];
-                brush(ctx, el, scope);
-            }
-            brushLoopFinalize(ctx, scope);
+            let elIdx = 0;
+            // Brush the elements below `zlevel` that are not brushed yet.
+            const brushElementsBelow = (zlevel: number) => {
+                const scope: BrushScope = {
+                    inHover: false,
+                    viewWidth,
+                    viewHeight,
+                    dpr,
+                    beforeBrushParam: {dpr},
+                };
+                for (; elIdx < displayList.length && displayList[elIdx].zlevel < zlevel; elIdx++) {
+                    brush(ctx, displayList[elIdx], scope);
+                }
+                // Also restores the clip of the last element, which must not clip what is drawn next.
+                brushLoopFinalize(ctx, scope);
+            };
+
+            // Custom layers (e.g., WebGL layers of echarts-gl) have no elements in the display list.
+            // Each one is drawn over the elements of lower zlevels, the same order as on screen.
+            eachLayer(this._i, function (layer, zlevel) {
+                if (layer.renderToCanvas) {
+                    brushElementsBelow(zlevel);
+                    ctx.save();
+                    // `renderToCanvas` draws in canvas pixels, as in the branch above.
+                    ctx.setTransform(1, 0, 0, 1, 0, 0);
+                    layer.renderToCanvas(ctx);
+                    ctx.restore();
+                }
+            }, EACH_LAYER_NOT_BUILTIN);
+            brushElementsBelow(Infinity);
         }
 
         return imageLayer.dom;
