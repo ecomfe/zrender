@@ -27,6 +27,9 @@ export interface PainterBase {
     ): void
     refresh(opt?: CanvasPainterRefreshOpt | NullUndefined): void
     clear(): void
+    hasInteractiveHTMLText?(): boolean
+    hasPendingHTMLText?(): boolean
+    whenHTMLTextReady?(timeout?: number): Promise<boolean>
 
     // must be given if ssr is true.
     renderToString?(): string;

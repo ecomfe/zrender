@@ -1,0 +1,85 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>ZRender HTMLText tests</title>
+<div id="view" style="width:480px;height:270px"></div>
+<pre id="log"></pre>
+<script>
+// Simulate an older Canvas 2D implementation before the library performs its feature probe.
+if (new URLSearchParams(location.search).has('fallback')) {
+    Object.defineProperty(CanvasRenderingContext2D.prototype, 'drawElementImage', {value: undefined});
+}
+</script>
+<script src="../../dist/zrender.js"></script>
+<script src="./regression.js"></script>
+<script>
+const report = document.getElementById('log');
+function check(ok, name) {
+    if (!ok) throw Error(name);
+    report.textContent += 'PASS ' + name + '\n';
+}
+async function test() {
+    const root = document.getElementById('view');
+    const zr = zrender.init(root, {devicePixelRatio:2});
+    const node = document.createElement('button');
+    node.style.cssText = 'width:110px;height:40px;background:#124877;color:white;border:0';
+    node.textContent = 'Native label';
+    const label = new zrender.HTMLText({
+        x: 30, y: 50, style: {html:node, text:'Fallback', fill:'#112244'}
+    });
+    zr.add(label);
+    check(await zr.whenHTMLTextReady(), 'ready');
+    if (!zrender.supportsHTMLText()) {
+        const canvas = root.querySelector('canvas');
+        const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        check(!root.querySelector('[drawable]') && !node.isConnected && rgba.some(v => v !== 0),
+            'unsupported fallback');
+        zr.dispose();
+        return;
+    }
+    const canvas = root.querySelector('canvas[content=drawable]');
+    const pixel = (x,y) => Array.from(canvas.getContext('2d').getImageData(x*2,y*2,1,1).data).join();
+    check(canvas.contains(node) && label.getBoundingRect().width === 110, 'native DOM and auto width');
+    check(pixel(40,60) === '18,72,119,255', 'direct paint');
+    label.attr('x', 160);
+    zr.flush();
+    check(pixel(40,60) === '0,0,0,0' && pixel(170,60) === '18,72,119,255', 'move and clear');
+    node.style.background = '#991144';
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    check(pixel(170,60) === '153,17,68,255', 'DOM repaint');
+    const next = node.cloneNode(true);
+    label.setHTML(next);
+    check(await zr.whenHTMLTextReady() && !node.isConnected && next.isConnected, 'replace');
+    label.attr('zlevel', 2);
+    check(await zr.whenHTMLTextReady() && next.closest('canvas') !== canvas, 'move across layers');
+    label.hide();
+    zr.flush();
+    check(!root.querySelector('[drawable]'), 'hide');
+    label.show();
+    check(await zr.whenHTMLTextReady() && next.isConnected, 'show');
+    zr.remove(label);
+    zr.flush();
+    check(!root.querySelector('[drawable]'), 'remove');
+    zr.add(label);
+    const waiting = zr.whenHTMLTextReady();
+    zr.dispose();
+    check(!(await waiting) && !next.isConnected, 'dispose during paint');
+}
+async function suite() {
+    await test();
+    await incrementalRegression(document.getElementById("view"));
+    dirtyRectRegression(document.getElementById('view'));
+    if (zrender.supportsHTMLText()) {
+        const root = document.getElementById('view');
+        for (const dpr of [1,1.5,2,3]) await geometryRegression(root,dpr);
+        await animationRegression(root);
+        await resizeRegression(root);
+        await liveRegression(root);
+        await inputRegression(root);
+        await visualOnlyRegression(root);
+        for (const cache of ['layer', 'bitmap']) {
+            for (const dpr of [1, 1.5, 2, 3]) await optimizedRegression(root, dpr, cache);
+        }
+    }
+}
+suite().then(()=>report.textContent+='DONE').catch(e=>report.textContent+='FAIL '+e.message+' '+e.stack);
+</script>

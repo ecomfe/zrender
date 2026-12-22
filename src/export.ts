@@ -28,6 +28,7 @@ export {default as Group, GroupProps} from './graphic/Group';
 export {default as Path, PathStyleProps, PathProps, PathStatePropNames, PathState} from './graphic/Path';
 export {default as Image, ImageStyleProps, ImageProps, ImageState} from './graphic/Image';
 export {default as CompoundPath, CompoundPathShape} from './graphic/CompoundPath';
+export {default as HTMLText, HTMLTextProps, HTMLTextStyleProps, supportsHTMLText} from './graphic/HTMLText';
 export {default as TSpan, TSpanStyleProps, TSpanProps, TSpanState} from './graphic/TSpan';
 export {default as IncrementalDisplayable} from './graphic/IncrementalDisplayable';
 export {default as Text, TextStylePropsPart, TextStyleProps, TextProps, TextState} from './graphic/Text';

@@ -174,7 +174,10 @@ export default class Layer extends Eventful {
         const domStyle = dom.style;
         if (domStyle) { // Not in node
             util.disableUserSelect(dom);
-            dom.onselectstart = () => false;
+            // Keep drag selection disabled on the canvas itself, but let an
+            // HTML-in-Canvas descendant opt into text selection with CSS.
+            dom.onselectstart = (event: Event) => event.target !== event.currentTarget
+                && (event.currentTarget as HTMLCanvasElement).getAttribute('content') === 'drawable';
             domStyle.padding = '0';
             domStyle.margin = '0';
             domStyle.borderWidth = '0';
@@ -185,12 +188,36 @@ export default class Layer extends Eventful {
         this.dpr = dpr;
     }
 
+    getElementRange() {
+        return getStartEndFromCursor(this);
+    }
+
     afterBrush() {
         this.__prevIdx = getStartEndFromCursor(this);
     }
 
-    initContext() {
-        this.ctx = this.dom.getContext('2d');
+    // All slices after a layer clear share this token, even across frames.
+    __incrementalPass: object
+
+    // Counts for choosing between sparse and full updates on an isolated HTML layer.
+    __htmlDirty = 0
+    __htmlCount = 0
+    __htmlX = 0
+    __htmlY = 0
+
+    translateHTML(x: number, y: number) {
+        if (this.__htmlX !== x || this.__htmlY !== y) {
+            this.__htmlX = x;
+            this.__htmlY = y;
+            const style = this.dom.style;
+            style.transform = x || y ? 'translate3d(' + x + 'px,' + y + 'px,0)' : '';
+        }
+    }
+
+    initContext(readFrequently?: boolean) {
+        this.ctx = readFrequently
+            ? this.dom.getContext('2d', {willReadFrequently: true} as CanvasRenderingContext2DSettings)
+            : this.dom.getContext('2d');
     }
 
     setUnpainted() {
