@@ -235,6 +235,16 @@ class ZRender {
         });
     }
 
+    /** Wait for the current drawable DOM labels, independent of animation completion. */
+    whenHTMLTextReady(timeout = 2500): Promise<boolean> {
+        if (this._disposed) {
+            return Promise.resolve(false);
+        }
+        this.flush();
+        return this.painter.whenHTMLTextReady
+            ? this.painter.whenHTMLTextReady(timeout) : Promise.resolve(true);
+    }
+
     private _refresh(opt: {
         animUpdate: boolean;
         refresh: CanvasPainterRefreshOpt['refresh']; // work for only CanvasPainter
@@ -511,6 +521,16 @@ class ZRender {
 
 export interface ZRenderInitOpt extends DOMSizeOpts, DevicePixelRatioOpts, DirtyRectOpts {
     renderer?: string   // 'canvas' or 'svg
+    /** Canvas only. Optimizations only apply to a contiguous run of topmost HTML labels. */
+    htmlText?: {
+        separateLayer?: boolean
+        /** Request the Canvas readback hint on the label layer only. */
+        willReadFrequently?: boolean
+        /** Reuse a translated layer, optionally also caching individual tiles at the layer DPR. */
+        cache?: 'layer' | 'bitmap'
+        /** Set false for visual-only HTML. Disables DOM selection, input and focus. */
+        interactive?: boolean
+    }
     useCoarsePointer?: 'auto' | boolean
     pointerSize?: number
     ssr?: boolean   // If enable ssr mode.

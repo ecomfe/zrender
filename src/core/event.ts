@@ -166,6 +166,12 @@ export function normalizeEvent(
     const eventType = e.type;
     const isTouch = eventType && eventType.indexOf('touch') >= 0;
 
+    // offsetX/Y are relative to the target DOM label or the translated
+    // backing canvas. Resolve these events against the viewport instead.
+    const target = e.target as Element;
+    if (!calculate && target && target.closest && target.closest('canvas[content="drawable"]')) {
+        calculate = true;
+    }
     if (!isTouch) {
         clientToLocal(el, e, e, calculate);
         const wheelDelta = getWheelDeltaMayPolyfill(e);

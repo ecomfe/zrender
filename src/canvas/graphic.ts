@@ -8,6 +8,8 @@ import { createOrUpdateImage, isImageReady } from '../graphic/helper/image';
 import { getCanvasGradient, isClipPathChanged } from './helper';
 import Path, { PathStyleProps } from '../graphic/Path';
 import ZRImage, { ImageStyleProps } from '../graphic/Image';
+import HTMLText from '../graphic/HTMLText';
+import type CanvasPainter from './Painter';
 import TSpan, {TSpanStyleProps} from '../graphic/TSpan';
 import { MatrixArray } from '../core/matrix';
 import { RADIAN_TO_DEGREE } from '../core/util';
@@ -561,6 +563,8 @@ const DRAW_TYPE_TEXT = 3;
 const DRAW_TYPE_INCREMENTAL = 4;
 
 export type BrushScope = {
+    htmlPainter?: CanvasPainter
+    incrementalPass?: object
     inHover: boolean
 
     // width / height of viewport
@@ -753,7 +757,12 @@ export function brush(
             }
 
             bindPathAndTextCommonStyle(ctx, el as TSpan, prevEl as TSpan, forceSetStyle, scope);
-            brushText(ctx, el as TSpan, style);
+            // HTMLText already participates in the normal layer. The hover layer cannot
+            // draw another canvas' drawable and must not overlay a duplicate fallback.
+            if (!(el instanceof HTMLText && (scope.inHover
+                || (scope.htmlPainter && scope.htmlPainter.drawHTMLText(ctx, el, scope.dpr))))) {
+                brushText(ctx, el as TSpan, style);
+            }
         }
         else if (el instanceof ZRImage) {
             if (scope.lastDrawType !== DRAW_TYPE_IMAGE) {
@@ -818,13 +827,13 @@ function brushIncremental(
     el: IncrementalDisplayable,
     scope: BrushScope
 ) {
-    let displayables = el.getDisplayables();
-    let temporalDisplayables = el.getTemporalDisplayables();
+    const displayables = el.getTextDisplayList() || el.getDisplayables();
+    const temporalDisplayables = el.getTemporalDisplayables();
     // Provide an inner scope.
     // Save current context and restore after brushed.
     ctx.save();
     const dpr = scope.dpr;
-    let innerScope: BrushScope = {
+    const innerScope: BrushScope = {
         prevElClipPaths: null,
         prevEl: null,
         allClipped: false,
@@ -832,30 +841,21 @@ function brushIncremental(
         viewHeight: scope.viewHeight,
         dpr,
         inHover: scope.inHover,
-        beforeBrushParam: {dpr}
+        htmlPainter: scope.htmlPainter,
+        incrementalPass: scope.incrementalPass,
+        beforeBrushParam: scope.beforeBrushParam
     };
-    let i;
-    let len;
-    // Render persistant displayables.
-    for (i = el.getCursor(), len = displayables.length; i < len; i++) {
-        const displayable = displayables[i];
-        displayable.beforeBrush && displayable.beforeBrush(scope.beforeBrushParam);
-        displayable.innerBeforeBrush();
-        brush(ctx, displayable, innerScope);
-        displayable.innerAfterBrush();
-        displayable.afterBrush && displayable.afterBrush();
-        innerScope.prevEl = displayable;
+    // A browser paint can invalidate a previously retained label, forcing a
+    // full layer clear. Replay the geometry that shared its backing store.
+    const start = el.getPaintCursor(scope.incrementalPass);
+    for (let i = start, len = displayables.length; i < len; i++) {
+        brush(ctx, displayables[i], innerScope);
     }
-    brushLoopFinalize(ctx, innerScope);
-    // Render temporary displayables.
+    // A one-pass temporary has no lifetime for an asynchronous DOM paint.
+    // Use the same text fallback as a detached canvas.
+    innerScope.htmlPainter = null;
     for (let i = 0, len = temporalDisplayables.length; i < len; i++) {
-        const displayable = temporalDisplayables[i];
-        displayable.beforeBrush && displayable.beforeBrush(scope.beforeBrushParam);
-        displayable.innerBeforeBrush();
-        brush(ctx, displayable, innerScope);
-        displayable.innerAfterBrush();
-        displayable.afterBrush && displayable.afterBrush();
-        innerScope.prevEl = displayable;
+        brush(ctx, temporalDisplayables[i], innerScope);
     }
     brushLoopFinalize(ctx, innerScope);
 

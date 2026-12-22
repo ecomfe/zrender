@@ -126,11 +126,14 @@ export const INCREMENTAL_ID_TRUE_COMPAT = 1;
 
 export type ZLevel = number;
 // zlevel2 can not be specified by users. It is assigned internally
-// and always be 0, 1, 2; never be greater than 2.
+// with an optional top layer for HTML labels.
 export type ZLevel2 =
     typeof ZLEVEL2_NORMAL_ABOVE
     | typeof ZLEVEL2_INCREMENTAL
     | typeof ZLEVEL2_NORMAL_BELOW
+    | typeof ZLEVEL2_HTML
+
+export const ZLEVEL2_HTML = 3;
 
 export const ZLEVEL2_NORMAL_ABOVE = 2;
 export const ZLEVEL2_INCREMENTAL = 1;

@@ -68,7 +68,7 @@ export default class Storage {
      * 每次绘制前都会调用，该方法会先深度优先遍历整个树，更新所有Group和Shape的变换并且把所有可见的Shape保存到数组中，
      * 最后根据绘制的优先级（zlevel > z > 插入顺序）排序得到绘制队列
      */
-    updateDisplayList(includeIgnore?: boolean) {
+    updateDisplayList(includeIgnore?: boolean, preserveOrder?: boolean) {
         this._displayListLen = 0;
 
         const roots = this._roots;
@@ -81,7 +81,9 @@ export default class Storage {
 
         // PENDING: Indicatively, it may cost over 10~20ms when list length is over 1e5.
         // See PENDING_SEPARATE_DISPLAY_LIST
-        timsort(displayList, shapeCompareFunc);
+        if (!preserveOrder) {
+            timsort(displayList, shapeCompareFunc);
+        }
     }
 
     private _updateAndAddDisplayable(
