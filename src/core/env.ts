@@ -88,7 +88,8 @@ function detect(ua: string, env: Env) {
     }
 
     env.svgSupported = typeof SVGRect !== 'undefined';
-    env.touchEventsSupported = 'ontouchstart' in window && !browser.ie && !browser.edge;
+    env.touchEventsSupported = ('ontouchstart' in window || navigator.maxTouchPoints > 0)
+        && !browser.ie && !browser.edge;
     env.pointerEventsSupported = 'onpointerdown' in window
         && (browser.edge || (browser.ie && +browser.version >= 11));
 
