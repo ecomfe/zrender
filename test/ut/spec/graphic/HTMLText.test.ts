@@ -245,11 +245,17 @@ describe('HTMLText', () => {
             paint([node.parentElement]);
             manager.draw(ctx, el);
             const ready = manager.whenReady(500);
+            let settled = false;
+            ready.then(() => { settled = true; });
             fonts.status = 'loaded';
             fonts.dispatchEvent(new Event('loadingdone'));
+            await Promise.resolve();
             expect(manager.isPending()).toBe(true);
+            expect(settled).toBe(false);
             expect(cleanup).toHaveBeenCalledTimes(1);
             paint([]);
+            await Promise.resolve();
+            expect(settled).toBe(false);
             manager.draw(ctx, el);
             manager.settle();
             expect(await ready).toBe(true);
@@ -274,5 +280,55 @@ describe('HTMLText', () => {
         const waits = [manager.whenReady(1000), manager.whenReady(1000)];
         manager.clear();
         expect(await Promise.all(waits)).toEqual([false, false]);
+    });
+
+    it.each(['paint', 'clear', 'restart'])('defers intrinsic-size layout until a progressive pass ends: %s', async mode => {
+        const clear = mode === 'clear';
+        const width = jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(61);
+        el.setStyle('width', null);
+        manager.draw(ctx, el);
+        paint([node.parentElement]);
+        manager.draw(ctx, el);
+        const zr = {
+            painter: {getType: () => 'canvas'},
+            trigger: jest.fn(),
+            refresh: jest.fn(),
+            flush: jest.fn(() => {
+                manager.draw(ctx, el);
+                manager.settle();
+            })
+        };
+        el.__zr = zr as any;
+        manager.painting = true;
+        width.mockReturnValue(100);
+        paint([node.parentElement]);
+        width.mockReturnValue(120);
+        paint([node.parentElement]);
+        const ready = manager.whenReady(500);
+        expect(zr.trigger).not.toHaveBeenCalled();
+        manager.painting = false;
+        manager.settle();
+        expect(manager.isPending()).toBe(true);
+        // The notification must run outside the painter refresh stack.
+        expect(zr.trigger).not.toHaveBeenCalled();
+        if (clear) {
+            manager.clear();
+        }
+        if (mode === 'restart') {
+            manager.painting = true;
+            await Promise.resolve();
+            expect(zr.trigger).not.toHaveBeenCalled();
+            expect(manager.isPending()).toBe(true);
+            manager.painting = false;
+            manager.settle();
+        }
+        expect(await ready).toBe(!clear);
+        expect(zr.trigger).toHaveBeenCalledTimes(clear ? 0 : 1);
+        expect(zr.flush).toHaveBeenCalledTimes(clear ? 0 : 1);
+        if (!clear) {
+            expect(zr.trigger).toHaveBeenCalledWith('htmltextsizechanged');
+            expect(el.getBoundingRect().width).toBe(120);
+        }
+        expect(manager.isPending()).toBe(false);
     });
 });

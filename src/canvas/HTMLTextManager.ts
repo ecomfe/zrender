@@ -41,6 +41,8 @@ interface Entry {
 export default class HTMLTextManager {
     painting = false;
     private _deferred: HTMLText;
+    private _sizeChanged: HTMLText;
+    private _layoutTask: object;
     private _frame = 0;
     private _waitingFonts: FontFaceSet;
     // The browser paints CSS animation frames itself. Only wait for a font
@@ -52,6 +54,7 @@ export default class HTMLTextManager {
                 const item = this._entries[id];
                 if (item.ready && (item.canvas as any).requestPaint) {
                     item.ready = false;
+                    item.painted = false;
                     item.repaint = true;
                     this._awaitingPaint++;
                 }
@@ -115,6 +118,7 @@ export default class HTMLTextManager {
                     if (parent && parent.type === 'text') {
                         parent.dirtyStyle(this.painting);
                     }
+                    this._sizeChanged = item.el;
                 }
                 item.repaint = false;
                 item.ready = true;
@@ -132,17 +136,29 @@ export default class HTMLTextManager {
             }
         }
         if (!this.painting && dirty && dirty.__zr) {
+            const zr = dirty.__zr;
+            this._notifySizeChanged();
             // Redraw in z order, respecting the current transforms and clip paths.
-            dirty.__zr.flush();
+            zr.flush();
         }
     };
+
+    private _notifySizeChanged() {
+        const el = this._sizeChanged;
+        this._sizeChanged = null;
+        this._layoutTask = null;
+        if (el && el.__zr) {
+            // Layout consumers see all measured sizes before the next brush.
+            el.__zr.trigger('htmltextsizechanged');
+        }
+    }
 
     isActive() {
         return this._layers.length > 0;
     }
 
     isPending() {
-        return this._awaitingPaint > 0;
+        return this._awaitingPaint > 0 || !!this._sizeChanged || !!this._layoutTask;
     }
 
     private _remove(item: Entry) {
@@ -478,7 +494,29 @@ export default class HTMLTextManager {
     }
 
     settle() {
-        if (this.painting) {
+        if (this.painting || this._layoutTask) {
+            return;
+        }
+        if (this._sizeChanged) {
+            const task = this._layoutTask = {};
+            // Finish the current brush before relayout. A refresh requested inside
+            // painter.refresh can otherwise be cleared by ZRender's refresh stack.
+            Promise.resolve().then(() => {
+                if (this._layoutTask !== task) {
+                    return;
+                }
+                if (this.painting) {
+                    this._layoutTask = null;
+                    return;
+                }
+                const el = this._sizeChanged;
+                this._notifySizeChanged();
+                if (el && el.__zr) {
+                    el.markRedraw();
+                    el.__zr.flush();
+                }
+                this.settle();
+            });
             return;
         }
         if (this._deferred) {
@@ -540,6 +578,8 @@ export default class HTMLTextManager {
     clear() {
         this.painting = false;
         this._deferred = null;
+        this._sizeChanged = null;
+        this._layoutTask = null;
         this.sync([]);
         this._waiters.splice(0).forEach(resolve => resolve(false));
     }
