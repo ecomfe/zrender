@@ -63,6 +63,7 @@ const kCSSColorTable = {
     'peachpuff': [255, 218, 185, 1], 'peru': [205, 133, 63, 1],
     'pink': [255, 192, 203, 1], 'plum': [221, 160, 221, 1],
     'powderblue': [176, 224, 230, 1], 'purple': [128, 0, 128, 1],
+    'rebeccapurple': [102, 51, 153, 1],
     'red': [255, 0, 0, 1], 'rosybrown': [188, 143, 143, 1],
     'royalblue': [65, 105, 225, 1], 'saddlebrown': [139, 69, 19, 1],
     'salmon': [250, 128, 114, 1], 'sandybrown': [244, 164, 96, 1],
@@ -98,7 +99,7 @@ export function parseCssInt(val: string | number): number {  // int or percentag
     if (str.length && str.charAt(str.length - 1) === '%') {
         return clampCssByte(parseFloat(str) / 100 * 255);
     }
-    return clampCssByte(parseInt(str, 10));
+    return clampCssByte(parseFloat(str));
 }
 
 export function parseCssFloat(val: string | number): number {  // float or percentage.
@@ -111,20 +112,20 @@ export function parseCssFloat(val: string | number): number {  // float or perce
 
 function cssHueToRgb(m1: number, m2: number, h: number): number {
     if (h < 0) {
-        h += 1;
+        h += 360;
     }
-    else if (h > 1) {
-        h -= 1;
+    else if (h >= 360) {
+        h -= 360;
     }
 
-    if (h * 6 < 1) {
-        return m1 + (m2 - m1) * h * 6;
+    if (h < 60) {
+        return m1 + (m2 - m1) * h / 60;
     }
-    if (h * 2 < 1) {
+    if (h < 180) {
         return m2;
     }
-    if (h * 3 < 2) {
-        return m1 + (m2 - m1) * (2 / 3 - h) * 6;
+    if (h < 240) {
+        return m1 + (m2 - m1) * (240 - h) / 60;
     }
     return m1;
 }
@@ -173,7 +174,7 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
     // colorStr may be not string
     colorStr = colorStr + '';
     // Remove all whitespace, not compliant, but should just be more accepting.
-    let str = colorStr.replace(/ /g, '').toLowerCase();
+    let str = colorStr.replace(/\s/g, '').toLowerCase();
 
     // Color keywords (and transparent) lookup.
     if (hasOwn(kCSSColorTable, str)) {
@@ -226,16 +227,14 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
     if (op !== -1 && ep + 1 === strLen) {
         let fname = str.substr(0, op);
         let params: (number | string)[] = str.substr(op + 1, ep - (op + 1)).split(',');
-        let alpha = 1;  // To allow case fallthrough.
+        if (params.indexOf('') >= 0) {
+            return;
+        }
         switch (fname) {
             case 'rgba':
-                if (params.length !== 4) {
-                    return params.length === 3
-                        // to be compatible with rgb
-                        ? setRgba(rgbaArr, +params[0], +params[1], +params[2], 1)
-                        : setRgba(rgbaArr, 0, 0, 0, 1);
+                if (params.length !== 3 && params.length !== 4) {
+                    return setRgba(rgbaArr, 0, 0, 0, 1);
                 }
-                alpha = parseCssFloat(params.pop()); // jshint ignore:line
             // Fall through.
             case 'rgb':
                 if (params.length >= 3) {
@@ -243,7 +242,7 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
                         parseCssInt(params[0]),
                         parseCssInt(params[1]),
                         parseCssInt(params[2]),
-                        params.length === 3 ? alpha : parseCssFloat(params[3])
+                        params.length === 3 ? 1 : parseCssFloat(params[3])
                     );
                     putToCache(colorStr, rgbaArr);
                     return rgbaArr;
@@ -278,8 +277,26 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
     return;
 }
 
+function hueInDegrees(hue: number | string): number {
+    if (typeof hue === 'number') {
+        return hue;
+    }
+    const value = parseFloat(hue);
+    if (hue.slice(-4) === 'turn') {
+        return value * 360;
+    }
+    if (hue.slice(-4) === 'grad') {
+        return value * 0.9;
+    }
+    if (hue.slice(-3) === 'rad') {
+        return value * 180 / Math.PI;
+    }
+    return value;
+}
+
 function hsla2rgba(hsla: (number | string) [], rgba?: number[]): number[] {
-    const h = (((parseFloat(hsla[0] as string) % 360) + 360) % 360) / 360;  // 0 .. 1
+    // Keep the channel offsets in degrees to avoid rounding 1/3 of a turn.
+    const h = ((hueInDegrees(hsla[0]) % 360) + 360) % 360;
     // NOTE(deanm): According to the CSS spec s/l should only be
     // percentages, but we don't bother and let float or percentage.
     const s = parseCssFloat(hsla[1]);
@@ -289,9 +306,9 @@ function hsla2rgba(hsla: (number | string) [], rgba?: number[]): number[] {
 
     rgba = rgba || [];
     setRgba(rgba,
-        clampCssByte(cssHueToRgb(m1, m2, h + 1 / 3) * 255),
+        clampCssByte(cssHueToRgb(m1, m2, h + 120) * 255),
         clampCssByte(cssHueToRgb(m1, m2, h) * 255),
-        clampCssByte(cssHueToRgb(m1, m2, h - 1 / 3) * 255),
+        clampCssByte(cssHueToRgb(m1, m2, h - 120) * 255),
         1
     );
 
