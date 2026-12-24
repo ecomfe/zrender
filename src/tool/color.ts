@@ -469,6 +469,9 @@ export function lerp(
     const rightIndex = Math.ceil(value);
     const leftColor = parse(colors[leftIndex]);
     const rightColor = parse(colors[rightIndex]);
+    if (!leftColor || !rightColor) {
+        return;
+    }
     const dv = value - leftIndex;
 
     const color = stringify(
@@ -512,7 +515,7 @@ export function modifyHSL(
 ): string {
     let colorArr = parse(color);
 
-    if (color) {
+    if (colorArr) {
         colorArr = rgba2hsla(colorArr);
         h != null && (colorArr[0] = clampCssAngle(isFunction(h) ? h(colorArr[0]) : h));
         s != null && (colorArr[1] = parseCssFloat(isFunction(s) ? s(colorArr[1]) : s));
