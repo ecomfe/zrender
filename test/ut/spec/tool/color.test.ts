@@ -2,6 +2,21 @@ import * as colorTool from '../../../../src/tool/color';
 
 describe('colorTool', function () {
 
+	it('skips HSL callbacks when parsing fails', function () {
+		const update = jest.fn(() => 120);
+		expect(colorTool.modifyHSL('not-a-color', update)).toBeUndefined();
+		expect(update).not.toHaveBeenCalled();
+		expect(colorTool.modifyHSL('red', update)).toBe('rgba(0,255,0,1)');
+		expect(update).toHaveBeenCalledTimes(1);
+	});
+
+	it('returns undefined for invalid interpolation stops in the active interval', function () {
+		expect(colorTool.lerp(0.5, ['not-a-color', 'red'])).toBeUndefined();
+		expect(colorTool.lerp(0.5, ['red', 'not-a-color'], true)).toBeUndefined();
+		expect(colorTool.lerp(0, ['red', 'not-a-color'])).toBe('rgba(255,0,0,1)');
+		expect(colorTool.lerp(0.5, ['red', 'blue'])).toBe('rgba(128,0,128,1)');
+	});
+
 	([
 		['rgba(17, 163, 69)', [17, 163, 69, 1]],
 		['rgba(17, 163, 69, 0.5)', [17, 163, 69, 0.5]],
