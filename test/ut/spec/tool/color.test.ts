@@ -2,6 +2,15 @@ import * as colorTool from '../../../../src/tool/color';
 
 describe('colorTool', function () {
 
+	['#a0z', '#fffx', '#a0b1cZ', '#123456fg', '#123456zz', '#+ab', '#0x3'].forEach((input) => {
+		it('should reject incomplete hex components in ' + input, function () {
+			const out = [1, 2, 3, 0.5];
+			expect(colorTool.parse(input, out)).toBeUndefined();
+			expect(out).toEqual([0, 0, 0, 1]);
+			expect(colorTool.parse(input)).toBeUndefined();
+		});
+	});
+
 	([
 		['rgba(17, 163, 69)', [17, 163, 69, 1]],
 		['rgba(17, 163, 69, 0.5)', [17, 163, 69, 0.5]],
