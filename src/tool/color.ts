@@ -187,12 +187,16 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
     // see https://drafts.csswg.org/css-color/#hex-notation
     const strLen = str.length;
     if (str.charAt(0) === '#') {
+        if (strLen !== 4 && strLen !== 5 && strLen !== 7 && strLen !== 9) {
+            return;
+        }
+        // parseInt accepts a valid prefix even when the remaining digits are invalid.
+        if (!/^#[0-9a-f]+$/.test(str)) {
+            setRgba(rgbaArr, 0, 0, 0, 1);
+            return;
+        }
         if (strLen === 4 || strLen === 5) {
-            const iv = parseInt(str.slice(1, 4), 16);  // TODO(deanm): Stricter parsing.
-            if (!(iv >= 0 && iv <= 0xfff)) {
-                setRgba(rgbaArr, 0, 0, 0, 1);
-                return;  // Covers NaN.
-            }
+            const iv = parseInt(str.slice(1, 4), 16);
             // interpret values of the form #rgb as #rrggbb and #rgba as #rrggbbaa
             setRgba(rgbaArr,
                 ((iv & 0xf00) >> 4) | ((iv & 0xf00) >> 8),
@@ -203,12 +207,8 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
             putToCache(colorStr, rgbaArr);
             return rgbaArr;
         }
-        else if (strLen === 7 || strLen === 9) {
-            const iv = parseInt(str.slice(1, 7), 16);  // TODO(deanm): Stricter parsing.
-            if (!(iv >= 0 && iv <= 0xffffff)) {
-                setRgba(rgbaArr, 0, 0, 0, 1);
-                return;  // Covers NaN.
-            }
+        else {
+            const iv = parseInt(str.slice(1, 7), 16);
             setRgba(rgbaArr,
                 (iv & 0xff0000) >> 16,
                 (iv & 0xff00) >> 8,
@@ -218,8 +218,6 @@ export function parse(colorStr: string, rgbaArr?: number[]): number[] {
             putToCache(colorStr, rgbaArr);
             return rgbaArr;
         }
-
-        return;
     }
     let op = str.indexOf('(');
     let ep = str.indexOf(')');
