@@ -57,6 +57,10 @@ function windingCubic(
             }
             if (nExtrema < 0) {
                 nExtrema = curve.cubicExtrema(y0, y1, y2, y3, extrema);
+                if (nExtrema === 0) {
+                    // A monotone segment crosses the ray at most once.
+                    return y3 < y0 ? unit : -unit;
+                }
                 if (extrema[1] < extrema[0] && nExtrema > 1) {
                     swapExtrema();
                 }
