@@ -54,6 +54,10 @@ export function cubicDerivativeAt(p0: number, p1: number, p2: number, p3: number
 export function cubicRootAt(p0: number, p1: number, p2: number, p3: number, val: number, roots: number[]): number {
     // Evaluate roots of cubic functions
     const a = p3 + 3 * (p1 - p2) - p0;
+    if (a === 0) {
+        // Match the derivative at t = 0 to recover the quadratic control point.
+        return quadraticRootAt(p0, p0 + 1.5 * (p1 - p0), p3, val, roots);
+    }
     const b = 3 * (p2 - p1 * 2 + p0);
     const c = 3 * (p1 - p0);
     const d = p0 - val;
