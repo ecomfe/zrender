@@ -3,6 +3,73 @@ import Animation from '../../../../src/animation/Animation';
 
 describe('ElementAnimation', function () {
 
+    it('Should not advance a paused animator while the animation loop sleeps', function () {
+        const rect = new Rect();
+        const animator = rect.animate().when(100, {x: 100}).start();
+        const clip = animator.getClip();
+
+        clip.step(0, 0);
+        clip.step(20, 20);
+        animator.pause();
+        clip.step(40, 20);
+        expect(rect.x).toBe(20);
+
+        // The loop restarts at 1040. Only the next 20 ms count towards the animation.
+        animator.resume();
+        clip.step(1060, 20);
+        expect(rect.x).toBe(40);
+        expect(clip.step(1120, 60)).toBe(true);
+        expect(rect.x).toBe(100);
+    });
+
+    it('Should ignore time before the first frame when starting paused', function () {
+        const rect = new Rect();
+        const animator = rect.animate().when(100, {x: 100}).start();
+        const clip = animator.getClip();
+
+        animator.pause();
+        clip.step(1000, 1000);
+        animator.resume();
+        clip.step(1020, 20);
+        expect(rect.x).toBe(20);
+    });
+
+    it.each([false, true])('Should resume after waking during a global pause, manual update %s', (refresh) => {
+        const animation = new Animation();
+        jest.useFakeTimers();
+        try {
+            const rect = new Rect();
+            const animator = rect.animate().when(100, {x: 100}).start();
+            animation.addAnimator(animator);
+
+            jest.setSystemTime(1000);
+            animation.start();
+            animation.update(true);
+            jest.setSystemTime(1020);
+            animation.update(true);
+            animator.pause();
+            jest.setSystemTime(1040);
+            animation.update(true);
+            animation.stop();
+            animation.pause();
+
+            jest.setSystemTime(2040);
+            animation.start();
+            if (refresh) {
+                animation.update(true);
+            }
+            animation.resume();
+            animator.resume();
+            jest.setSystemTime(2060);
+            animation.update(true);
+            expect(rect.x).toBe(40);
+        }
+        finally {
+            animation.stop();
+            jest.useRealTimers();
+        }
+    });
+
     it('Undefined value should not be animated.', function () {
         const polyline = new Polyline();
         polyline.animateTo({

@@ -43,7 +43,7 @@ export default class Clip {
     private _inited: boolean = false
     private _startTime = 0 // 开始时间单位毫秒
 
-    private _pausedTime = 0
+    private _pauseStart: number
     private _paused = false
 
     animation: Animation
@@ -81,15 +81,26 @@ export default class Clip {
         if (!this._inited) {
             this._startTime = globalTime + this._delay;
             this._inited = true;
+            // The first delta may include time before the clip was added.
+            deltaTime = 0;
         }
 
         if (this._paused) {
-            this._pausedTime += deltaTime;
+            if (this._pauseStart == null) {
+                this._pauseStart = globalTime - deltaTime;
+            }
             return;
         }
 
+        if (this._pauseStart != null) {
+            // A sleeping animation loop skips frames and resets its clock on wake-up.
+            // Keep the current frame's delta, but exclude the whole pause.
+            this._startTime += globalTime - deltaTime - this._pauseStart;
+            this._pauseStart = null;
+        }
+
         const life = this._life;
-        let elapsedTime = globalTime - this._startTime - this._pausedTime;
+        const elapsedTime = globalTime - this._startTime;
         let percent = elapsedTime / life;
 
         // PENDING: Not begin yet. Still run the loop.
@@ -113,7 +124,6 @@ export default class Clip {
                 // Restart
                 const remainder = elapsedTime % life;
                 this._startTime = globalTime - remainder;
-                this._pausedTime = 0;
 
                 this.onrestart();
             }
