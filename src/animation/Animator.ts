@@ -524,7 +524,7 @@ class Track {
         let targetArr = isAdditive ? this._additiveValue
             : (isValueColor ? tmpRgba : target[propName]);
 
-        if ((isArrayValueType(valType) || isValueColor) && !targetArr) {
+        if (isAdditive && !targetArr && (isArrayValueType(valType) || isValueColor)) {
             targetArr = this._additiveValue = [];
         }
 
@@ -533,6 +533,10 @@ class Track {
             target[propName] = w < 1 ? frame.rawValue : nextFrame.rawValue;
         }
         else if (isArrayValueType(valType)) {
+            // An explicit first keyframe or a target change can leave a scalar in this property.
+            if (!isAdditive && !isArrayLike(targetArr)) {
+                targetArr = target[propName] = [];
+            }
             valType === VALUE_TYPE_1D_ARRAY
                 ? interpolate1DArray(
                     targetArr as NumberArray,

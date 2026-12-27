@@ -71,6 +71,37 @@ describe('ElementAnimation', function () {
         expect(points).toEqual([[10, 20], [20, 20], [20, 10]]);
     });
 
+    it('Should interpolate array keyframes when the initial radius is a number', function () {
+        const rect = new Rect({shape: {r: 4}});
+        const animator = rect.animate('shape')
+            .when(0, {r: [2, 4]})
+            .when(100, {r: [6, 8]})
+            .start();
+
+        const clip = animator.getClip();
+        clip.onframe(0.5);
+        const radius = rect.shape.r;
+        expect(radius).toEqual([4, 6]);
+
+        clip.onframe(1);
+        expect(rect.shape.r).toBe(radius);
+        expect(rect.shape.r).toEqual([6, 8]);
+    });
+
+    it('Should write interpolated values to a replacement target with a zero radius', function () {
+        const rect = new Rect({shape: {r: [2, 4]}});
+        const animator = rect.animate('shape')
+            .when(100, {r: [6, 8]})
+            .start();
+
+        const next = new Rect({shape: {r: 0}});
+        animator.changeTarget(next.shape);
+        animator.getClip().onframe(0.5);
+
+        expect(next.shape.r).toEqual([4, 6]);
+        expect(rect.shape.r).toEqual([2, 4]);
+    });
+
     it('Should call done after animation finished', function () {
         return new Promise(function (resolve) {
             const rect = new Rect();
