@@ -1228,7 +1228,8 @@ export default class CanvasPainter implements PainterBase {
         if (isSingleCanvas) {
             // Both width and height are required in `singleCanvas` case, otherwise, the omitted width/height
             // has to be calculated and introduces necessary complexity.
-            if (isGetSizeWHNumeric(opts, 0) && isGetSizeWHNumeric(opts, 1)) {
+            const size = width != null && height != null ? {width, height} : opts;
+            if (isGetSizeWHNumeric(size, 0) && isGetSizeWHNumeric(size, 1)) {
                 setToOpts(width, height);
                 wNum = getSizeForSingleCanvas(null, 0, opts);
                 hNum = getSizeForSingleCanvas(null, 1, opts);
