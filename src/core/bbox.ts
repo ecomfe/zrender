@@ -11,8 +11,8 @@ const mathSin = Math.sin;
 const mathCos = Math.cos;
 const PI2 = Math.PI * 2;
 
-const start = vec2.create();
-const end = vec2.create();
+const arcStart = vec2.create();
+const arcEnd = vec2.create();
 const extremity = vec2.create();
 
 /**
@@ -125,28 +125,31 @@ export function fromQuadratic(
  */
 export function fromArc(
     x: number, y: number, rx: number, ry: number, startAngle: number, endAngle: number, anticlockwise: boolean,
-    min: vec2.VectorArray, max: vec2.VectorArray
+    min: vec2.VectorArray, max: vec2.VectorArray, rotation = 0, start = arcStart, end = arcEnd
 ) {
     const vec2Min = vec2.min;
     const vec2Max = vec2.max;
-
     const diff = Math.abs(startAngle - endAngle);
+    const cos = rotation ? mathCos(rotation) : 1;
+    const sin = rotation ? mathSin(rotation) : 0;
+    const sx = mathCos(startAngle) * rx;
+    const sy = mathSin(startAngle) * ry;
+    const ex = mathCos(endAngle) * rx;
+    const ey = mathSin(endAngle) * ry;
 
+    start[0] = x + sx * cos - sy * sin;
+    start[1] = y + sx * sin + sy * cos;
+    end[0] = x + ex * cos - ey * sin;
+    end[1] = y + ex * sin + ey * cos;
 
-    if (diff % PI2 < 1e-4 && diff > 1e-4) {
-        // Is a circle
+    const full = diff % PI2 < 1e-4 && diff > 1e-4;
+    if (full && !rotation) {
         min[0] = x - rx;
         min[1] = y - ry;
         max[0] = x + rx;
         max[1] = y + ry;
         return;
     }
-
-    start[0] = mathCos(startAngle) * rx + x;
-    start[1] = mathSin(startAngle) * ry + y;
-
-    end[0] = mathCos(endAngle) * rx + x;
-    end[1] = mathSin(endAngle) * ry + y;
 
     vec2Min(min, start, end);
     vec2Max(max, start, end);
@@ -171,6 +174,26 @@ export function fromArc(
         const tmp = endAngle;
         endAngle = startAngle;
         startAngle = tmp;
+    }
+
+    if (rotation) {
+        // Each coordinate is a*cos(t) + b*sin(t). Its derivative vanishes
+        // at atan2(b, a) and at the opposite point on the ellipse.
+        const sweep = full ? PI2 : endAngle - startAngle;
+        for (let axis = 0; axis < 2; axis++) {
+            const a = rx * (axis ? sin : cos);
+            const b = ry * (axis ? cos : -sin);
+            const center = axis ? y : x;
+            const radius = Math.sqrt(a * a + b * b);
+            const offset = Math.atan2(b, a) - startAngle;
+            if ((offset + PI2 * 2) % PI2 < sweep) {
+                max[axis] = center + radius;
+            }
+            if ((offset + Math.PI + PI2 * 2) % PI2 < sweep) {
+                min[axis] = center - radius;
+            }
+        }
+        return;
     }
 
     // const number = 0;
