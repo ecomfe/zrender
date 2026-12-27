@@ -16,7 +16,7 @@ import { Dictionary } from '../core/types';
 import { PatternObject } from '../graphic/Pattern';
 import LinearGradient, { LinearGradientObject } from '../graphic/LinearGradient';
 import RadialGradient, { RadialGradientObject } from '../graphic/RadialGradient';
-import Gradient, { GradientObject } from '../graphic/Gradient';
+import { GradientObject } from '../graphic/Gradient';
 import TSpan, { TSpanStyleProps } from '../graphic/TSpan';
 import { parseXML } from './parseXML';
 import * as colorTool from './color';
@@ -559,14 +559,13 @@ const paintServerParsers: Dictionary<(xmlNode: SVGElement) => any> = {
     'lineargradient': function (xmlNode: SVGElement) {
         // TODO:
         // Support that x1,y1,x2,y2 are not declared lineargradient but in node.
-        const x1 = parseInt(xmlNode.getAttribute('x1') || '0', 10);
-        const y1 = parseInt(xmlNode.getAttribute('y1') || '0', 10);
-        const x2 = parseInt(xmlNode.getAttribute('x2') || '10', 10);
-        const y2 = parseInt(xmlNode.getAttribute('y2') || '0', 10);
+        const global = xmlNode.getAttribute('gradientUnits') === 'userSpaceOnUse';
+        const x1 = parseGradientCoord(xmlNode.getAttribute('x1'), global, 0);
+        const y1 = parseGradientCoord(xmlNode.getAttribute('y1'), global, 0);
+        const x2 = parseGradientCoord(xmlNode.getAttribute('x2'), global, global ? 10 : 1);
+        const y2 = parseGradientCoord(xmlNode.getAttribute('y2'), global, 0);
 
-        const gradient = new LinearGradient(x1, y1, x2, y2);
-
-        parsePaintServerUnit(xmlNode, gradient);
+        const gradient = new LinearGradient(x1, y1, x2, y2, null, global);
 
         parseGradientColorStops(xmlNode, gradient);
 
@@ -578,13 +577,13 @@ const paintServerParsers: Dictionary<(xmlNode: SVGElement) => any> = {
         // Support that x1,y1,x2,y2 are not declared radialgradient but in node.
         // TODO:
         // Support fx, fy, fr.
-        const cx = parseInt(xmlNode.getAttribute('cx') || '0', 10);
-        const cy = parseInt(xmlNode.getAttribute('cy') || '0', 10);
-        const r = parseInt(xmlNode.getAttribute('r') || '0', 10);
+        const global = xmlNode.getAttribute('gradientUnits') === 'userSpaceOnUse';
+        const fallback = global ? 0 : 0.5;
+        const cx = parseGradientCoord(xmlNode.getAttribute('cx'), global, fallback);
+        const cy = parseGradientCoord(xmlNode.getAttribute('cy'), global, fallback);
+        const r = parseGradientCoord(xmlNode.getAttribute('r'), global, fallback);
 
-        const gradient = new RadialGradient(cx, cy, r);
-
-        parsePaintServerUnit(xmlNode, gradient);
+        const gradient = new RadialGradient(cx, cy, r, null, global);
 
         parseGradientColorStops(xmlNode, gradient);
 
@@ -596,11 +595,13 @@ const paintServerParsers: Dictionary<(xmlNode: SVGElement) => any> = {
     // }
 };
 
-function parsePaintServerUnit(xmlNode: SVGElement, gradient: Gradient) {
-    const gradientUnits = xmlNode.getAttribute('gradientUnits');
-    if (gradientUnits === 'userSpaceOnUse') {
-        gradient.global = true;
+function parseGradientCoord(raw: string, global: boolean, fallback: number): number {
+    if (!raw) {
+        return fallback;
     }
+    const value = parseFloat(raw);
+    // Bounding box coordinates can extend beyond the shape. Do not clamp them.
+    return !global && raw.indexOf('%') >= 0 ? value / 100 : value;
 }
 
 function parseGradientColorStops(xmlNode: SVGElement, gradient: GradientObject): void {
@@ -615,7 +616,7 @@ function parseGradientColorStops(xmlNode: SVGElement, gradient: GradientObject):
             const offsetStr = stop.getAttribute('offset');
             let offset: number;
             if (offsetStr && offsetStr.indexOf('%') > 0) {  // percentage
-                offset = parseInt(offsetStr, 10) / 100;
+                offset = parseFloat(offsetStr) / 100;
             }
             else if (offsetStr) { // number from 0 to 1
                 offset = parseFloat(offsetStr);
