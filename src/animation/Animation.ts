@@ -132,8 +132,13 @@ export default class Animation extends Eventful {
         animator.animation = null;
     }
 
+    private _getFrameTime() {
+        // Restarts and explicit updates can happen while the loop is paused.
+        return this._paused ? this._pauseStart : getTime();
+    }
+
     update(notTriggerFrameAndStageUpdate?: boolean) {
-        const time = getTime() - this._pausedTime;
+        const time = this._getFrameTime() - this._pausedTime;
         const delta = time - this._time;
         let clip = this._head;
 
@@ -188,7 +193,7 @@ export default class Animation extends Eventful {
             return;
         }
 
-        this._time = getTime();
+        this._time = this._getFrameTime();
         this._pausedTime = 0;
 
         this._startLoop();
