@@ -217,7 +217,8 @@ export function cubicProjectPoint(
 
     // 先粗略估计一下可能的最小距离的 t 值
     // PENDING
-    for (let _t = 0; _t < 1; _t += 0.05) {
+    for (let sample = 0; sample <= 20; sample++) {
+        const _t = sample / 20;
         _v1[0] = cubicAt(x0, x1, x2, x3, _t);
         _v1[1] = cubicAt(y0, y1, y2, y3, _t);
         d1 = v2DistSquare(_v0, _v1);
@@ -226,9 +227,7 @@ export function cubicProjectPoint(
             d = d1;
         }
     }
-    d = Infinity;
-
-    // At most 32 iteration
+    // Refine only when a candidate improves on the best sample.
     for (let i = 0; i < 32; i++) {
         if (interval < EPSILON_NUMERIC) {
             break;
@@ -417,7 +416,8 @@ export function quadraticProjectPoint(
 
     // 先粗略估计一下可能的最小距离的 t 值
     // PENDING
-    for (let _t = 0; _t < 1; _t += 0.05) {
+    for (let sample = 0; sample <= 20; sample++) {
+        const _t = sample / 20;
         _v1[0] = quadraticAt(x0, x1, x2, _t);
         _v1[1] = quadraticAt(y0, y1, y2, _t);
         const d1 = v2DistSquare(_v0, _v1);
@@ -426,9 +426,7 @@ export function quadraticProjectPoint(
             d = d1;
         }
     }
-    d = Infinity;
-
-    // At most 32 iteration
+    // Refine only when a candidate improves on the best sample.
     for (let i = 0; i < 32; i++) {
         if (interval < EPSILON_NUMERIC) {
             break;
