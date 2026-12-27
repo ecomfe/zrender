@@ -168,6 +168,7 @@ export default class LRU<T> {
     clear() {
         this._list.clear();
         this._map = createHashMap();
+        this._lastRemovedEntry = null;
     }
 
     len() {

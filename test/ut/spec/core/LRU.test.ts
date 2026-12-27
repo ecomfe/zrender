@@ -1,6 +1,23 @@
 import LRU from '../../../../src/core/LRU';
 
 describe('lru', function () {
+    it('keeps entries independent after eviction, clear and refill', function () {
+        const lru = new LRU<string>(2);
+        lru.put('a', 'old a');
+        lru.put('b', 'old b');
+        expect(lru.put('c', 'old c')).toBe('old a');
+        lru.clear();
+
+        lru.put('a', 'new a');
+        lru.put('b', 'new b');
+        expect(lru.get('a')).toBe('new a');
+        expect(lru.put('c', 'new c')).toBe('new b');
+        expect(lru.get('b')).toBeUndefined();
+        expect(lru.get('a')).toBe('new a');
+        expect(lru.get('c')).toBe('new c');
+        expect(lru.len()).toBe(2);
+    });
+
     it('Basic', function () {
         var lru = new LRU<string>(5);
 
