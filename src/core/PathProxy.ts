@@ -36,6 +36,8 @@ const CMD = {
 
 const tmpOutX: number[] = [];
 const tmpOutY: number[] = [];
+const arcStart: number[] = [];
+const arcEnd: number[] = [];
 
 const min: number[] = [];
 const max: number[] = [];
@@ -539,24 +541,19 @@ export default class PathProxy {
                     const ry = data[i++];
                     const startAngle = data[i++];
                     const endAngle = data[i++] + startAngle;
-                    // TODO Arc 旋转
-                    i += 1;
+                    const rotation = data[i++];
                     const anticlockwise = !data[i++];
-
-                    if (isFirst) {
-                        // 直接使用 arc 命令
-                        // 第一个命令起点还未定义
-                        x0 = mathCos(startAngle) * rx + cx;
-                        y0 = mathSin(startAngle) * ry + cy;
-                    }
 
                     fromArc(
                         cx, cy, rx, ry, startAngle, endAngle,
-                        anticlockwise, min2, max2
+                        anticlockwise, min2, max2, rotation, arcStart, arcEnd
                     );
-
-                    xi = mathCos(endAngle) * rx + cx;
-                    yi = mathSin(endAngle) * ry + cy;
+                    if (isFirst) {
+                        x0 = arcStart[0];
+                        y0 = arcStart[1];
+                    }
+                    xi = arcEnd[0];
+                    yi = arcEnd[1];
                     break;
                 case CMD.R:
                     x0 = xi = data[i++];
