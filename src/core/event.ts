@@ -6,6 +6,7 @@ import Eventful from './Eventful';
 import env from './env';
 import { ZRRawEvent } from './types';
 import {isCanvasEl, transformCoordWithViewport} from './dom';
+import {isNumber} from './util';
 
 const MOUSE_EVENT_REG = /^(?:mouse|pointer|contextmenu|drag|drop)|click/;
 const _calcOut: number[] = [];
@@ -50,6 +51,23 @@ export function clientToLocal(
     calculate?: boolean
 ) {
     out = out || {};
+
+    // Under CSS zoom, browser offsets may be in rendered pixels.
+    // Prefer the existing viewport transform when rendered and layout sizes differ.
+    const {clientX, clientY} = e as MouseEvent;
+    if (!calculate && env.domSupported && !isCanvasEl(el) && el.getBoundingClientRect
+        && isNumber(clientX) && isFinite(clientX)
+        && isNumber(clientY) && isFinite(clientY)
+    ) {
+        const box = el.getBoundingClientRect();
+        if ((Math.abs(box.width - el.offsetWidth) > 0.5 || Math.abs(box.height - el.offsetHeight) > 0.5)
+            && transformCoordWithViewport(_calcOut, el, clientX, clientY)
+        ) {
+            out.zrX = _calcOut[0];
+            out.zrY = _calcOut[1];
+            return out;
+        }
+    }
 
     // According to the W3C Working Draft, offsetX and offsetY should be relative
     // to the padding edge of the target element. The only browser using this convention
