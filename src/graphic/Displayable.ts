@@ -522,6 +522,9 @@ class Displayable<Props extends DisplayableProps = DisplayableProps> extends Ele
 
         const needsRestoreToNormal = !(state && keepCurrentStates);
         const inHoverOnlyStyleChange = this.__inHover === IN_HOVER_LAYER_KIND_ONLY_STYLE_CHANGE;
+        if (!inHoverOnlyStyleChange || !state) {
+            this.__hoverStyle = null;
+        }
 
         // NOTE: `transition` has been garanteed `false` when `this.__inHover` is a truthy value.
 
@@ -587,7 +590,7 @@ class Displayable<Props extends DisplayableProps = DisplayableProps> extends Ele
             }
             else {
                 if (inHoverOnlyStyleChange) {
-                    this._useHoverStyle(targetStyle);
+                    state && this._useHoverStyle(targetStyle);
                 }
                 else {
                     this.useStyle(targetStyle);

@@ -1,5 +1,5 @@
 import {Rect, util} from '../zrender';
-import { PathState } from '../../../../src/graphic/Path';
+import { PathState, PathStyleProps } from '../../../../src/graphic/Path';
 
 describe('Path', function () {
 
@@ -305,6 +305,263 @@ describe('Path', function () {
         expect(rect.getBoundingRect()).toMatchObject({
             x: 10, y: 10, width: 100, height: 100
         });
+    });
+
+    it('Path#useStates should restore normal style across blur -> hoverLayer emphasis -> normal cycles', function () {
+        const refresh = jest.fn();
+        const refreshHover = jest.fn();
+        const rect = new Rect({
+            shape: { width: 100, height: 100 },
+            style: { stroke: 'red', opacity: 1 }
+        });
+        rect.__zr = { refresh, refreshHover } as any;
+        rect.states = {
+            emphasis: {
+                hoverLayer: 1,
+                style: { lineWidth: 3 }
+            },
+            blur: {}
+        };
+        // Simulate ECharts createBlurDefaultState reading el.style.opacity
+        rect.stateProxy = function (stateName: string) {
+            if (stateName === 'blur') {
+                const hasBlur = rect.currentStates.indexOf('blur') >= 0;
+                const opacity = rect.style.opacity == null ? 1 : rect.style.opacity;
+                return {
+                    style: {
+                        opacity: hasBlur ? opacity : opacity * 0.1
+                    }
+                };
+            }
+            return rect.states[stateName];
+        };
+
+        for (let i = 0; i < 3; i++) {
+            rect.useStates(['blur']);
+            expect(rect.style.opacity).toBeCloseTo(0.1);
+            expect(rect.__inHover).toBe(0);
+
+            rect.useStates(['emphasis']);
+            expect(rect.__inHover).toBeTruthy();
+            expect(rect.style.opacity).toBe(1);
+            expect(rect.__hoverStyle.opacity).toBe(1);
+            expect((rect.__hoverStyle as PathStyleProps).lineWidth).toBe(3);
+
+            rect.useStates([]);
+            expect(rect.__inHover).toBe(0);
+            expect(rect.style.opacity).toBe(1);
+            expect(rect.__hoverStyle).toBeNull();
+            expect(rect.__dirty & 1).toBeTruthy();
+        }
+    });
+
+    it('Path#useStates should apply blur to normal style when leaving hoverLayer emphasis directly to blur', function () {
+        const refresh = jest.fn();
+        const refreshHover = jest.fn();
+        const rect = new Rect({
+            shape: { width: 100, height: 100 },
+            style: { stroke: 'red', opacity: 1 }
+        });
+        rect.__zr = { refresh, refreshHover } as any;
+        rect.states = {
+            emphasis: {
+                hoverLayer: 1,
+                style: { lineWidth: 3 }
+            },
+            blur: {
+                style: { opacity: 0.1 }
+            }
+        };
+
+        rect.useStates(['emphasis']);
+        expect(rect.__inHover).toBeTruthy();
+        expect(rect.style.opacity).toBe(1);
+
+        refresh.mockClear();
+        refreshHover.mockClear();
+        rect.useStates(['blur']);
+
+        expect(rect.__inHover).toBe(0);
+        expect(rect.style.opacity).toBe(0.1);
+        expect(rect.__hoverStyle).toBeNull();
+        expect(rect.__dirty & 1).toBeTruthy();
+        expect(refreshHover).toHaveBeenCalled();
+        expect(refresh).toHaveBeenCalled();
+
+        rect.clearStates();
+        expect(rect.style.opacity).toBe(1);
+    });
+
+    it('Path#useStates should not dirty normal layer on simple normal -> hoverLayer emphasis -> normal', function () {
+        const refresh = jest.fn();
+        const refreshHover = jest.fn();
+        const rect = new Rect({
+            shape: { width: 100, height: 100 },
+            style: { fill: 'blue', opacity: 1 }
+        });
+        rect.__zr = { refresh, refreshHover } as any;
+        rect.__dirty = 0;
+        rect.states = {
+            emphasis: {
+                hoverLayer: 1,
+                style: { fill: 'orange' }
+            }
+        };
+
+        rect.useStates(['emphasis']);
+        expect(rect.__inHover).toBeTruthy();
+        expect(rect.style.fill).toBe('blue');
+        expect((rect.__hoverStyle as PathStyleProps).fill).toBe('orange');
+        expect(refresh).not.toHaveBeenCalled();
+        expect(refreshHover).toHaveBeenCalledTimes(1);
+
+        rect.useStates([]);
+        expect(rect.__inHover).toBe(0);
+        expect(rect.style.fill).toBe('blue');
+        expect(rect.__hoverStyle).toBeNull();
+        expect(rect.__dirty & 1).toBe(0);
+        expect(refresh).not.toHaveBeenCalled();
+        expect(refreshHover).toHaveBeenCalledTimes(2);
+    });
+
+    it('Path#useStates should preserve non-hover select state while hovering and restore it on clearStates', function () {
+        const refresh = jest.fn();
+        const refreshHover = jest.fn();
+        const rect = new Rect({
+            shape: { width: 100, height: 100 },
+            style: { fill: 'blue' }
+        });
+        rect.__zr = { refresh, refreshHover } as any;
+        rect.states = {
+            select: {
+                x: 20,
+                style: { fill: 'yellow' }
+            },
+            emphasis: {
+                hoverLayer: 1,
+                style: { stroke: 'black', lineWidth: 2 }
+            }
+        };
+
+        rect.useStates(['select']);
+        expect(rect.x).toBe(20);
+        expect(rect.style.fill).toBe('yellow');
+
+        // Hovering a selected element keeps select transform/style on normal layer
+        rect.useStates(['select', 'emphasis']);
+        expect(rect.__inHover).toBeTruthy();
+        expect(rect.x).toBe(20);
+        expect(rect.style.fill).toBe('yellow');
+        expect((rect.__hoverStyle as PathStyleProps).fill).toBe('yellow');
+        expect((rect.__hoverStyle as PathStyleProps).stroke).toBe('black');
+
+        // Clearing both select and emphasis restores normal x and style
+        refresh.mockClear();
+        refreshHover.mockClear();
+        rect.useStates([]);
+        expect(rect.__inHover).toBe(0);
+        expect(rect.x).toBe(0);
+        expect(rect.style.fill).toBe('blue');
+        expect(refreshHover).toHaveBeenCalled();
+        expect(refresh).toHaveBeenCalled();
+
+        // Unselecting while staying hovered restores normal x on normal layer
+        rect.useStates(['select']);
+        rect.useStates(['select', 'emphasis']);
+        rect.useStates(['emphasis']);
+        expect(rect.__inHover).toBeTruthy();
+        expect(rect.x).toBe(0);
+        expect(rect.style.fill).toBe('blue');
+        expect((rect.__hoverStyle as PathStyleProps).fill).toBe('blue');
+        expect((rect.__hoverStyle as PathStyleProps).stroke).toBe('black');
+        rect.useStates([]);
+        expect(rect.__inHover).toBe(0);
+        expect(rect.x).toBe(0);
+        expect(rect.style.fill).toBe('blue');
+    });
+
+    it('Path#useStates should preserve retained select state on [select, blur] -> [select, emphasis]', function () {
+        const refresh = jest.fn();
+        const refreshHover = jest.fn();
+        const rect = new Rect({
+            shape: { width: 100, height: 100 },
+            style: { fill: 'blue', opacity: 1 }
+        });
+        rect.__zr = { refresh, refreshHover } as any;
+        rect.states = {
+            select: {
+                x: 20,
+                style: { fill: 'yellow' }
+            },
+            blur: {
+                style: { opacity: 0.1 }
+            },
+            emphasis: {
+                hoverLayer: 1,
+                style: { stroke: 'black', lineWidth: 2 }
+            }
+        };
+
+        rect.useStates(['select', 'blur']);
+        expect(rect.x).toBe(20);
+        expect(rect.style.fill).toBe('yellow');
+        expect(rect.style.opacity).toBe(0.1);
+
+        rect.useStates(['select', 'emphasis']);
+        expect(rect.__inHover).toBeTruthy();
+        expect(rect.x).toBe(20);
+        expect(rect.style.fill).toBe('yellow');
+        expect(rect.style.opacity).toBe(1);
+        expect((rect.__hoverStyle as PathStyleProps).fill).toBe('yellow');
+        expect((rect.__hoverStyle as PathStyleProps).stroke).toBe('black');
+        expect(rect.__hoverStyle.opacity).toBe(1);
+
+        rect.useStates(['select']);
+        expect(rect.__inHover).toBe(0);
+        expect(rect.x).toBe(20);
+        expect(rect.style.fill).toBe('yellow');
+        expect(rect.style.opacity).toBe(1);
+
+        rect.useStates([]);
+        expect(rect.__inHover).toBe(0);
+        expect(rect.x).toBe(0);
+        expect(rect.style.fill).toBe('blue');
+        expect(rect.style.opacity).toBe(1);
+    });
+
+    it('Path#useState should handle blur -> hoverLayer emphasis -> blur -> normal transitions', function () {
+        const refresh = jest.fn();
+        const refreshHover = jest.fn();
+        const rect = new Rect({
+            shape: { width: 100, height: 100 },
+            style: { stroke: 'red', opacity: 1 }
+        });
+        rect.__zr = { refresh, refreshHover } as any;
+        rect.states = {
+            emphasis: {
+                hoverLayer: 1,
+                style: { lineWidth: 4 }
+            },
+            blur: {
+                style: { opacity: 0.1 }
+            }
+        };
+
+        rect.useState('blur');
+        expect(rect.style.opacity).toBe(0.1);
+
+        rect.useState('emphasis');
+        expect(rect.__inHover).toBeTruthy();
+        expect(rect.style.opacity).toBe(1);
+        expect(rect.__hoverStyle.opacity).toBe(1);
+
+        rect.useState('blur');
+        expect(rect.__inHover).toBe(0);
+        expect(rect.style.opacity).toBe(0.1);
+
+        rect.clearStates();
+        expect(rect.__inHover).toBe(0);
+        expect(rect.style.opacity).toBe(1);
     });
 
 
