@@ -524,6 +524,19 @@ class Element<Props extends ElementProps = ElementProps> {
      */
     stateProxy?: (stateName: string, targetStates?: string[]) => ElementState
 
+    /**
+     * State names currently applied on the normal layer (non-hover layer).
+     * Null/empty when the normal layer is in its clean normal state.
+     */
+    private _normalLayerStates?: string[];
+
+    /**
+     * Whether normal-layer properties were modified before/during hover layer
+     * and the normal canvas layer still needs a repaint upon leaving hover layer
+     * (since Canvas Painter ignores REDRAW_BIT while `__inHover` is truthy).
+     */
+    private _normalLayerNeedsRepaint?: boolean;
+
     protected _normalState: ElementState
 
     // Temporary storage for inside text color configuration.
@@ -987,15 +1000,31 @@ class Element<Props extends ElementProps = ElementProps> {
             return;
         }
 
+        const textContent = this._textContent;
+        const useHoverLayer = shouldUseHoverLayer(this, textContent, state, forceUseHoverLayer);
+        const wasInHover = this.__inHover;
+        const hasNormalLayerState = !!(this._normalLayerStates && this._normalLayerStates.length);
+        const leaveHoverToNormalLayer = !useHoverLayer && !!wasInHover
+            && (!toNormalState || hasNormalLayerState || !!this._normalLayerNeedsRepaint);
+
+        if (useHoverLayer && !keepCurrentStates && hasNormalLayerState) {
+            this._restoreNormalLayerState();
+        }
+
         if (!toNormalState) {
             this.saveCurrentToNormalState(state);
         }
 
-        const textContent = this._textContent;
-        const useHoverLayer = shouldUseHoverLayer(this, textContent, state, forceUseHoverLayer);
         if (useHoverLayer && !this.__inHover) {
             // Enter hover layer before states update.
             this.__inHover = useHoverLayer;
+        }
+        else if (leaveHoverToNormalLayer) {
+            // Leave hover layer before applying normal-layer state so `_applyStateObj`
+            // updates `this.style`/props/shape instead of `__hoverStyle`, and refresh
+            // the hover layer to clear the previous hover rendering.
+            this.__zr && this.__zr.refreshHover();
+            this.__inHover = IN_HOVER_LAYER_KIND_NO;
         }
 
         this._applyStateObj(
@@ -1022,6 +1051,10 @@ class Element<Props extends ElementProps = ElementProps> {
             this.currentStates = [];
             // Reset normal state.
             this._normalState = {};
+            if (!useHoverLayer) {
+                this._normalLayerStates = null;
+                this._normalLayerNeedsRepaint = false;
+            }
         }
         else {
             if (!keepCurrentStates) {
@@ -1029,6 +1062,10 @@ class Element<Props extends ElementProps = ElementProps> {
             }
             else {
                 this.currentStates.push(stateName);
+            }
+            if (!useHoverLayer) {
+                this._normalLayerStates = this.currentStates.slice();
+                this._normalLayerNeedsRepaint = false;
             }
         }
 
@@ -1055,10 +1092,11 @@ class Element<Props extends ElementProps = ElementProps> {
      */
     useStates(states: string[], noAnimation?: boolean, forceUseHoverLayer?: boolean) {
         if (!states.length) {
-            this.clearStates();
+            this.clearStates(noAnimation);
         }
         else {
             const stateObjects: ElementState[] = [];
+            const validStateNames: string[] = [];
             const currentStates = this.currentStates;
             const len = states.length;
             let notChange = len === currentStates.length;
@@ -1085,15 +1123,56 @@ class Element<Props extends ElementProps = ElementProps> {
                 }
                 if (stateObj) {
                     stateObjects.push(stateObj);
+                    validStateNames.push(stateName);
                 }
             }
 
-            const lastStateObj = stateObjects[len - 1];
+            const lastStateObj = stateObjects[stateObjects.length - 1];
             const textContent = this._textContent;
             const useHoverLayer = shouldUseHoverLayer(this, textContent, lastStateObj, forceUseHoverLayer);
+            const wasInHover = this.__inHover;
+            const leaveHoverToNormalLayer = !useHoverLayer && !!wasInHover;
+
+            if (useHoverLayer && this._hasRemovedNormalLayerState(states)) {
+                const prevNormalStates = this._normalLayerStates;
+                this._restoreNormalLayerState();
+                // Re-apply any previously applied normal-layer states that are still in `states`
+                // (e.g. `['select', 'blur'] -> ['select', 'emphasis']` keeps `'select'` on normal layer).
+                const retainedStateObjs: ElementState[] = [];
+                const retainedStateNames: string[] = [];
+                for (let i = 0; i < validStateNames.length; i++) {
+                    if (indexOf(prevNormalStates, validStateNames[i]) >= 0) {
+                        retainedStateObjs.push(stateObjects[i]);
+                        retainedStateNames.push(validStateNames[i]);
+                    }
+                }
+                if (retainedStateObjs.length) {
+                    const retainedMerged = this._mergeStates(retainedStateObjs);
+                    this.saveCurrentToNormalState(retainedMerged);
+                    this._applyStateObj(
+                        retainedStateNames.join(','),
+                        retainedMerged,
+                        this._normalState,
+                        false,
+                        false,
+                        null
+                    );
+                    this._normalLayerStates = retainedStateNames;
+                    this._updateAnimationTargets();
+                    this.markRedraw();
+                }
+            }
+
             if (useHoverLayer && !this.__inHover) {
                 // Enter hover layer before states update.
                 this.__inHover = useHoverLayer;
+            }
+            else if (leaveHoverToNormalLayer) {
+                // Leave hover layer before applying normal-layer states so `_applyStateObj`
+                // updates `this.style`/props/shape instead of `__hoverStyle`, and refresh
+                // the hover layer to clear the previous hover rendering.
+                this.__zr && this.__zr.refreshHover();
+                this.__inHover = IN_HOVER_LAYER_KIND_NO;
             }
 
             const mergedState = this._mergeStates(stateObjects);
@@ -1122,16 +1201,45 @@ class Element<Props extends ElementProps = ElementProps> {
 
             // Create a copy
             this.currentStates = states.slice();
+            if (!useHoverLayer) {
+                this._normalLayerStates = this.currentStates.slice();
+                this._normalLayerNeedsRepaint = false;
+            }
             this.markRedraw();
+        }
+    }
 
-            if (!useHoverLayer && this.__inHover) {
-                // Leave hover layer after states update and markRedraw.
-                this.__inHover = IN_HOVER_LAYER_KIND_NO;
-                // NOTE: avoid unexpected refresh when moving out from hover layer!!
-                // Only clear from hover layer.
-                this.__dirty &= ~REDRAW_BIT;
+    private _hasRemovedNormalLayerState(nextStates: string[]): boolean {
+        const normalLayerStates = this._normalLayerStates;
+        if (!normalLayerStates) {
+            return false;
+        }
+        for (let i = 0; i < normalLayerStates.length; i++) {
+            if (indexOf(nextStates, normalLayerStates[i]) < 0) {
+                return true;
             }
         }
+        return false;
+    }
+
+    private _restoreNormalLayerState(): void {
+        if (this.__inHover) {
+            this.__zr && this.__zr.refreshHover();
+            this.__inHover = IN_HOVER_LAYER_KIND_NO;
+        }
+        this._applyStateObj(
+            PRESERVED_NORMAL_STATE,
+            undefined,
+            this._normalState,
+            false,
+            false,
+            null
+        );
+        this._normalState = {};
+        this._normalLayerStates = null;
+        this._normalLayerNeedsRepaint = true;
+        this._updateAnimationTargets();
+        this.markRedraw();
     }
 
     /**
